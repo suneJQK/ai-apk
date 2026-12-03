@@ -374,9 +374,9 @@ public class MacroAccessibilityService extends AccessibilityService {
                         + MacroAction.pct(ny) + "%";
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
                 String pendingMacro = PickStore.pendingMacro(this);
-                String origin = pickerOrigin;
+                String originValue = pickerOrigin;
                 cancelPicker();
-                if (PickStore.ORIGIN_EDITOR.equals(origin) && PickStore.hasPending(this)) {
+                if (PickStore.ORIGIN_EDITOR.equals(originValue) && PickStore.hasPending(this)) {
                     Intent i = new Intent(this, MacroEditActivity.class);
                     i.putExtra(MacroEditActivity.EXTRA_MACRO_ID, pendingMacro);
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
