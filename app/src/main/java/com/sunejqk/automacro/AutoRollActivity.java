@@ -262,6 +262,10 @@ public class AutoRollActivity extends Activity {
             Toast.makeText(this, "Dừng macro đang chạy trước", Toast.LENGTH_SHORT).show();
             return;
         }
+        if (AutoRollService.isRunning()) {
+            Toast.makeText(this, "Auto Roll đang chạy — bấm Dừng trước", Toast.LENGTH_SHORT).show();
+            return;
+        }
         if (MacroAccessibilityService.get() == null) {
             new AlertDialog.Builder(this)
                     .setTitle("Cần bật trợ năng")

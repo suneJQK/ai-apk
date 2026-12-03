@@ -72,6 +72,10 @@ public class MacroRunnerService extends Service {
         super.onCreate();
         createChannel();
         startForegroundCompat("Đang chuẩn bị macro…");
+        installController();
+    }
+
+    private void installController() {
         MacroAccessibilityService.setControllerListener(new MacroAccessibilityService.ControllerListener() {
             @Override
             public void onStartPause() {
@@ -145,6 +149,7 @@ public class MacroRunnerService extends Service {
             return;
         }
         MacroAccessibilityService svc = MacroAccessibilityService.get();
+        installController();
         if (svc != null) svc.showController();
         acquireWakeLock();
         running = true;

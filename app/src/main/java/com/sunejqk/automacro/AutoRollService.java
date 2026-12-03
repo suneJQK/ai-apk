@@ -93,6 +93,10 @@ public class AutoRollService extends Service {
         createChannel();
         startForegroundCompat();
         recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+        installController();
+    }
+
+    private void installController() {
         MacroAccessibilityService.setControllerListener(
                 new MacroAccessibilityService.ControllerListener() {
                     @Override
@@ -174,6 +178,7 @@ public class AutoRollService extends Service {
             return;
         }
         MacroAccessibilityService svc = MacroAccessibilityService.get();
+        installController();
         if (svc != null) svc.showController();
         acquireWakeLock();
         running = true;
@@ -219,7 +224,7 @@ public class AutoRollService extends Service {
                         full.getWidth(), bottom - top);
                 full.recycle();
                 Text text = recognize(crop);
-                crop.recycle();
+                // Không recycle crop: nếu OCR quá thời gian, ML Kit có thể vẫn giữ bitmap.
                 if (text == null) {
                     status = "OCR lỗi, thử lại";
                     updateStatus();
