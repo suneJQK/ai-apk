@@ -1254,6 +1254,7 @@ public class MacroAccessibilityService extends AccessibilityService {
             lastScanRect[0] = l;
             lastScanRect[1] = t;
             lastScanWidth = r - l;
+            lastCropHeight = b - t;
             Bitmap crop = Bitmap.createBitmap(full, l, t, r - l, b - t);
             // Dải tên tướng rất thấp (khoảng 60–110 px): phóng to để ML Kit
             // đọc chữ nhỏ chính xác hơn. Ảnh đủ lớn thì giữ nguyên cho nhanh.
@@ -1269,6 +1270,8 @@ public class MacroAccessibilityService extends AccessibilityService {
                         crop.getHeight() * 2, true);
                 if (big != crop) crop = big;
             }
+            lastCaptureWidth = crop.getWidth();
+            lastCaptureHeight = crop.getHeight();
             return crop;
         } catch (Exception e) {
             return null;
@@ -1284,6 +1287,19 @@ public class MacroAccessibilityService extends AccessibilityService {
 
     private final int[] lastScanRect = new int[2];
     private int lastScanWidth = 1;
+    private int lastCaptureWidth = 1;
+    private int lastCaptureHeight = 1;
+    private int lastCropHeight = 1;
+
+    /** Kích thước ảnh thực tế đã trả cho OCR (sau khi phóng to). */
+    public int[] lastCaptureSize() {
+        return new int[]{Math.max(1, lastCaptureWidth), Math.max(1, lastCaptureHeight)};
+    }
+
+    /** Kích thước vùng cắt GỐC (trước phóng to) — mẫu số khi quy đổi toạ độ. */
+    public int[] lastCropSize() {
+        return new int[]{Math.max(1, lastScanWidth), Math.max(1, lastCropHeight)};
+    }
 
     /** Chiều rộng vùng cắt trước khi phóng to (để quy đổi toạ độ OCR). */
     public int lastScanWidth() {

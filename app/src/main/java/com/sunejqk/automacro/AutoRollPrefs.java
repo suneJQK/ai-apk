@@ -81,11 +81,11 @@ public final class AutoRollPrefs {
 
     /** Độ trễ tối thiểu giữa 2 lần roll; mặc định 250ms để roll nhanh. */
     public static long refreshDelay(Context ctx) {
-        return p(ctx).getLong(K_REFRESH_DELAY, 250);
+        return p(ctx).getLong(K_REFRESH_DELAY, 180);
     }
 
     public static long buyDelay(Context ctx) {
-        return p(ctx).getLong(K_BUY_DELAY, 180);
+        return p(ctx).getLong(K_BUY_DELAY, 90);
     }
 
     public static boolean stopAfterBuy(Context ctx) {

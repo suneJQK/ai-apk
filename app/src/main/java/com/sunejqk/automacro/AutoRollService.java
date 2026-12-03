@@ -214,7 +214,13 @@ public class AutoRollService extends Service {
         boolean stopAfterBuy = AutoRollPrefs.stopAfterBuy(this);
         long lastRollAt = 0;
         long lastBuyAt = 0;
+        long lastChangeAt = System.currentTimeMillis();
         String lastHash = "";
+        // Sau khi bấm Đổi lại, phải THẤY khung hình đổi thì mới được roll tiếp;
+        // nếu không, tap sẽ rơi vào hàng cũ chưa kịp vẽ lại → đọc đúng hàng cũ,
+        // không thấy tướng → roll tiếp và xoá mất hàng vừa hiện.
+        boolean awaitingShopChange = false;
+        int frameHashRun = 0;
         try {
             while (!stopRequested) {
                 waitWhilePaused();
@@ -231,6 +237,11 @@ public class AutoRollService extends Service {
                 }
                 float[] rect = AutoRollPrefs.scanRect(this);
                 ScreenStream stream = ScreenStream.get(this);
+                // Đọc lại mỗi vòng để chỉnh trong lúc chạy có hiệu lực ngay.
+                maxRolls = AutoRollPrefs.maxRolls(this);
+                refreshDelay = AutoRollPrefs.refreshDelay(this);
+                buyDelay = AutoRollPrefs.buyDelay(this);
+                stopAfterBuy = AutoRollPrefs.stopAfterBuy(this);
 
                 // ---- Nguồn 1: text trực tiếp từ cây giao diện (nhanh nhất) ----
                 List<MacroAccessibilityService.UiLabel> labels = svc.readScreenLabels();
@@ -247,7 +258,8 @@ public class AutoRollService extends Service {
                 Bitmap frame = null;
                 int originX = 0;
                 int originY = 0;
-                float ratio = 1f;
+                float ratioX = 1f;
+                float ratioY = 1f;
                 if (hit == null && stream.isReady()) {
                     frame = stream.grab(rect[0], rect[1], rect[2], rect[3]);
                     if (frame != null) {
@@ -271,18 +283,41 @@ public class AutoRollService extends Service {
                     foundVia = "ảnh chụp + OCR";
                     originX = svc.lastScanRect()[0];
                     originY = svc.lastScanRect()[1];
-                    ratio = frame.getWidth() / (float) svc.lastScanWidth();
+                    // Ảnh có thể đã bị phóng to: chia theo chiều rộng VÀ chiều cao
+                    // (scale minh hoạ trước đây chỉ tính rộng → chạm lệch dọc).
+                    int[] cropSize = svc.lastCropSize();
+                    ratioX = frame.getWidth() / (float) cropSize[0];
+                    ratioY = frame.getHeight() / (float) cropSize[1];
                 }
 
+                boolean frameChanged = false;
                 if (frame != null) {
                     String hash = signature(frame);
                     if (hash.equals(lastHash)) {
-                        // Khung hình chưa đổi: không OCR lại, chỉ chờ khung mới.
+                        // Khung hình chưa đổi: không OCR lại, chờ khung mới.
                         frame.recycle();
-                        if (!sleep(35)) break;
-                        continue;
+                        if (awaitingShopChange) {
+                            // Đã bấm Đổi lại mà shop chưa đổi: tuyệt đối không
+                            // bấm thêm (nếu không sẽ đốt mất hàng sắp hiện).
+                            // Chờ tối đa 700 ms; nếu quá thì coi như tap hụt.
+                            if (System.currentTimeMillis() - lastRollAt > 900) {
+                                awaitingShopChange = false;
+                                lastError = "Đổi lại không đổi được shop — kiểm tra toạ độ";
+                            } else {
+                                if (!sleep(25)) break;
+                                continue;
+                            }
+                        } else {
+                            if (!sleep(30)) break;
+                            continue;
+                        }
                     }
+                    frameChanged = true;
+                    lastChangeAt = System.currentTimeMillis();
                     lastHash = hash;
+                    if (awaitingShopChange) {
+                        awaitingShopChange = false;
+                    }
 
                     Text text = recognize(frame);
                     if (text == null) {
@@ -295,7 +330,7 @@ public class AutoRollService extends Service {
                     if (lastSeen.length() > 200) lastSeen = lastSeen.substring(0, 200);
                     Set<String> misread = new java.util.HashSet<>();
                     List<Found> found = findTargets(text, targets,
-                            new int[]{originX, originY}, ratio, misread);
+                            new int[]{originX, originY}, ratioX, ratioY, misread);
                     if (!found.isEmpty()) {
                         hit = found.get(0);
                         lastError = "";
@@ -332,6 +367,12 @@ public class AutoRollService extends Service {
                     status = "Đã đủ " + maxRolls + " lần roll";
                     break;
                 }
+                // Shop còn đang vẽ (khung vừa đổi trong < 120 ms): thẻ tướng có
+                // thể chưa hiện chữ. Chờ thêm một nhịp để khỏi roll oan.
+                if (frameChanged && now - lastChangeAt < 120) {
+                    if (!sleep(120 - (now - lastChangeAt))) break;
+                    continue;
+                }
                 long wait = Math.max(0, refreshDelay - (now - lastRollAt));
                 if (lastBuyAt > 0 && now - lastBuyAt < 250) wait = Math.max(wait, 250 - (now - lastBuyAt));
                 if (wait > 0 && !sleep(wait)) break;
@@ -348,7 +389,8 @@ public class AutoRollService extends Service {
                 rolls++;
                 lastRollAt = System.currentTimeMillis();
                 lastHash = "";
-                if (!sleep(50)) break;
+                awaitingShopChange = true;
+                if (!sleep(30)) break;
             }
         } finally {
             running = false;
@@ -421,7 +463,7 @@ public class AutoRollService extends Service {
      * Toạ độ trả về là toạ độ MÀN HÌNH thật, sẵn sàng để chạm.
      */
     private List<Found> findTargets(Text text, Set<String> targets, int[] origin,
-                                    float ratio, Set<String> misread) {
+                                    float ratioX, float ratioY, Set<String> misread) {
         List<Found> out = new ArrayList<>();
         for (Text.TextBlock block : text.getTextBlocks()) {
             for (Text.Line line : block.getLines()) {
@@ -435,8 +477,8 @@ public class AutoRollService extends Service {
                     continue;
                 }
                 out.add(new Found(hit,
-                        origin[0] + box.centerX() / Math.max(1f, ratio),
-                        origin[1] + box.centerY() / Math.max(1f, ratio)));
+                        origin[0] + box.centerX() / Math.max(0.01f, ratioX),
+                        origin[1] + box.centerY() / Math.max(0.01f, ratioY)));
             }
         }
         return out;
