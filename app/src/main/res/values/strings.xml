@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AutoMacro</string>
+    <string name="a11y_label">AutoMacro - điều khiển macro</string>
+    <string name="a11y_summary">Cho phép AutoMacro chạm, vuốt và bấm phím để chạy macro bạn đã tạo.</string>
+    <string name="a11y_description">Dịch vụ này chỉ thực hiện các thao tác trong macro do bạn bấm chạy. Không đọc, thu thập hay gửi nội dung màn hình ra ngoài.</string>
+
+    <string name="status_a11y_on">Trợ năng: ĐÃ BẬT — có thể chạy macro</string>
+    <string name="status_a11y_off">Trợ năng: CHƯA BẬT — bấm để cấp quyền</string>
+    <string name="btn_add_macro">＋ Macro mới</string>
+    <string name="btn_add_tft">＋ Mẫu TFT</string>
+    <string name="btn_start">Chạy</string>
+    <string name="btn_stop">Dừng</string>
+    <string name="btn_edit">Sửa</string>
+    <string name="btn_delete">Xoá</string>
+    <string name="btn_save">Lưu</string>
+    <string name="btn_cancel">Huỷ</string>
+    <string name="btn_pick">Chọn trên màn hình</string>
+    <string name="btn_use_last_pick">Dùng toạ độ vừa chọn</string>
+    <string name="empty_macros">Chưa có macro nào.\nBấm "Macro mới" hoặc "Mẫu TFT" để bắt đầu.</string>
+
+    <string name="field_name">Tên macro</string>
+    <string name="field_loop">Số vòng lặp (0 = vô hạn)</string>
+    <string name="field_loop_delay">Nghỉ giữa các vòng (ms)</string>
+    <string name="field_step_delay">Nghỉ giữa các bước (ms)</string>
+    <string name="field_actions">Các bước thao tác</string>
+    <string name="field_x">X (% chiều ngang)</string>
+    <string name="field_y">Y (% chiều dọc)</string>
+    <string name="field_x2">X2 (% chiều ngang)</string>
+    <string name="field_y2">Y2 (% chiều dọc)</string>
+    <string name="field_duration">Thời lượng (ms)</string>
+    <string name="field_wait">Chờ (ms)</string>
+    <string name="field_app">Ứng dụng</string>
+
+    <string name="menu_export">Xuất macro (JSON)</string>
+    <string name="menu_import">Nhập macro (JSON)</string>
+    <string name="menu_help">Hướng dẫn &amp; lưu ý</string>
+
+    <string name="help_text">Cách dùng:\n1. Bật dịch vụ trợ năng AutoMacro trong Cài đặt.\n2. Tạo macro gồm các bước: mở app, chạm, vuốt, chờ, Back/Home…\n3. Bấm Chạy. Bảng điều khiển nổi sẽ hiện trên game để bắt đầu/tạm dừng/dừng.\n\nChọn toạ độ: trong game, bấm nút 🎯 trên bảng nổi rồi chạm vào vị trí cần lấy. Toạ độ được lưu theo % màn hình nên không lệch khi đổi độ phân giải.\n\nLưu ý: macro chỉ lặp lại thao tác cố định, không thể thay người chơi ra quyết định trong trận TFT. Tự động chơi game online có thể vi phạm điều khoản của nhà phát hành và có nguy cơ khoá tài khoản — bạn tự chịu trách nhiệm khi sử dụng.</string>
+</resources>
