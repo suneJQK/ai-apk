@@ -270,7 +270,10 @@ public class AutoRollService extends Service {
                     // Chạm mua không chờ: nhấc ngón là xong, tiết kiệm 16–34 ms
                     // mỗi lần mua. Nếu hệ thống từ chối, vòng sau sẽ thấy hàng
                     // chưa đổi và thử lại trên khung mới.
-                    svc.tapFast(target.x, target.y);
+                    // Shizuku (nếu có) chạm 1–3 ms; không thì cử chỉ nhanh.
+                    if (!ShizukuShell.tap(Math.round(target.x), Math.round(target.y), 40)) {
+                        svc.tapFast(target.x, target.y);
+                    }
                     bought++;
                     lastError = "";
                     lastBoughtName = target.name;
@@ -301,8 +304,11 @@ public class AutoRollService extends Service {
                 status = "Roll " + (rolls + 1) + (lastError.isEmpty() ? "" : " (" + lastError + ")");
                 updateStatus();
                 Point size = svc.screenSize();
-                if (!svc.tapSync(AutoRollPrefs.refreshX(this) * size.x,
-                        AutoRollPrefs.refreshY(this) * size.y, 40)) {
+                float rx = AutoRollPrefs.refreshX(this) * size.x;
+                float ry = AutoRollPrefs.refreshY(this) * size.y;
+                boolean tapped = ShizukuShell.tap(Math.round(rx), Math.round(ry), 40)
+                        || svc.tapSync(rx, ry, 40);
+                if (!tapped) {
                     lastError = "chạm nút Roll bị từ chối";
                     status = "Không chạm được nút Roll — kiểm tra toạ độ";
                     updateStatus();
