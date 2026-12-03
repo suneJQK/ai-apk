@@ -341,18 +341,6 @@ public class AutoRollActivity extends Activity {
         }
     }
 
-    private float parsePct(EditText field, float fallback) {
-        try {
-            String v = field.getText().toString().trim();
-            if (v.isEmpty()) return fallback;
-            float f = Float.parseFloat(v.replace(',', '.'));
-            if (f > 1f) f /= 100f;
-            return Math.max(0f, Math.min(1f, f));
-        } catch (Exception e) {
-            return fallback;
-        }
-    }
-
     private void refreshStatus() {
         statusText.setText("Trạng thái: " + AutoRollService.status()
                 + " • Roll " + AutoRollService.rolls()
