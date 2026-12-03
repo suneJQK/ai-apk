@@ -21,6 +21,9 @@
         </intent>
     </queries>
 
+    <!-- Shizuku: cho phép app bind user service chạy bằng adb shell. -->
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+
     <application
         android:name=".App"
         android:allowBackup="true"
@@ -47,6 +50,20 @@
             android:name=".AutoRollActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- Provider nhận binder từ Shizuku. Dùng lớp con SafeProvider để một
+             lỗi bên trong thư viện không giết app lúc khởi động. -->
+        <provider
+            android:name=".ShizukuShell$SafeProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+        <meta-data
+            android:name="moe.shizuku.client.V3_SUPPORT"
+            android:value="true" />
 
         <activity
             android:name=".CropActivity"

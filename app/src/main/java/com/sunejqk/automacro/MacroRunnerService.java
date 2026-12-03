@@ -400,9 +400,8 @@ public class MacroRunnerService extends Service {
         android.graphics.Point size = svc.screenSize();
         float px = rx * size.x;
         float py = ry * size.y;
-        MacroAccessibilityService s = MacroAccessibilityService.get();
-        if (s == null || !s.tapSync(px, py, durationMs)) {
-            toast("Không chạm được — kiểm tra dịch vụ trợ năng");
+        if (!ShizukuShell.smartTap(px, py, (int) durationMs)) {
+            toast("Không chạm được — kiểm tra trợ năng hoặc kết nối Shizuku");
         }
     }
 
@@ -413,7 +412,7 @@ public class MacroRunnerService extends Service {
             return;
         }
         android.graphics.Point size = svc.screenSize();
-        svc.swipeSync(rx1 * size.x, ry1 * size.y,
+        ShizukuShell.smartSwipe(rx1 * size.x, ry1 * size.y,
                 rx2 * size.x, ry2 * size.y, durationMs);
     }
 

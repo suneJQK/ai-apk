@@ -143,15 +143,20 @@ public class MainActivity extends Activity {
         setDot(dotA11y, a11y);
         a11yState.setText(a11y ? "Đang chạy" : "Chưa bật — bấm để bật");
 
-        // Shizuku giờ chỉ là công cụ ngoài, không chạy code trong app.
-        if (ShizukuShell.isShizukuInstalled(this)) {
+        if (ShizukuShell.isReady()) {
+            setDot(dotShizuku, true);
+            shizukuState.setText("Đã kết nối — chạm 1–3 ms");
+            shizukuAction.setText("Ngắt");
+        } else if (!ShizukuShell.isShizukuInstalled(this)) {
             setDot(dotShizuku, null);
-            shizukuState.setText("Đã cài — app này dùng trợ năng để chạm");
-            shizukuAction.setText("Mở ›");
-        } else {
-            setDot(dotShizuku, null);
-            shizukuState.setText("Không bắt buộc");
+            shizukuState.setText("Chưa cài (không bắt buộc)");
             shizukuAction.setText("Tìm hiểu ›");
+        } else {
+            setDot(dotShizuku, false);
+            String err = ShizukuShell.lastError();
+            shizukuState.setText(err == null || err.isEmpty()
+                    ? "Đã cài — chưa kết nối" : err);
+            shizukuAction.setText("Kết nối ›");
         }
 
         ScreenStream stream = ScreenStream.get(this);
@@ -189,26 +194,64 @@ public class MainActivity extends Activity {
     // -------------------------------------------------------------- Shizuku
 
     private void showShizukuSheet() {
+        if (ShizukuShell.isReady()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Shizuku")
+                    .setMessage("Đang chạm qua Shizuku: 1–3 ms mỗi cú, không huỷ cử chỉ đang chạm.\n\n"
+                            + "Nếu ngắt, app quay lại dịch vụ trợ năng (~30–60 ms).")
+                    .setPositiveButton("Ngắt", (d, w) -> {
+                        ShizukuShell.disconnect();
+                        refreshPermissions();
+                    })
+                    .setNegativeButton("Đóng", null)
+                    .show();
+            return;
+        }
         if (!ShizukuShell.isShizukuInstalled(this)) {
             new AlertDialog.Builder(this)
-                    .setTitle("Shizuku là gì")
-                    .setMessage("Shizuku cho phép app chạy lệnh với quyền adb shell.\n\n"
-                            + "Bản AutoMacro này KHÔNG dùng Shizuku để chạm — chạm đi qua "
-                            + "dịch vụ trợ năng, đã đủ nhanh (~30–60 ms). Tôi đã bỏ phần "
-                            + "tích hợp Shizuku vì nó làm app tắt lúc khởi động trên một số "
-                            + "máy.\n\n"
-                            + "Nếu sau này cần chạm siêu nhanh, có thể dùng adb từ máy tính.")
+                    .setTitle("Shizuku chưa được cài")
+                    .setMessage("Shizuku cho phép app chạy code với quyền adb shell, nhờ đó "
+                            + "chạm bằng InputManager.injectInputEvent chỉ tốn 1–3 ms thay vì "
+                            + "30–60 ms, và không huỷ cử chỉ khác đang chạm.\n\n"
+                            + "Cách bật (không cần root):\n"
+                            + "1. Cài Shizuku từ CH Play.\n"
+                            + "2. Bật Tùy chọn nhà phát triển → Gỡ lỗi không dây.\n"
+                            + "3. Mở Shizuku → Bắt đầu.\n"
+                            + "4. Quay lại đây bấm Kết nối → Cho phép.\n\n"
+                            + "Không bắt buộc: app vẫn đủ chức năng với dịch vụ trợ năng.")
                     .setPositiveButton("Đóng", null)
                     .show();
             return;
         }
-        new AlertDialog.Builder(this)
-                .setTitle("Shizuku")
-                .setMessage("Máy bạn đã cài Shizuku. App này không dùng Shizuku để chạm — "
-                        + "chạm đi qua dịch vụ trợ năng.")
-                .setPositiveButton("Mở Shizuku", (d, w) -> ShizukuShell.openShizuku(this))
-                .setNegativeButton("Đóng", null)
-                .show();
+        if (!ShizukuShell.isServerRunning()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Shizuku chưa chạy")
+                    .setMessage("Mở Shizuku và bấm Bắt đầu, sau đó quay lại đây.\n\n"
+                            + "Máy không root phải bật lại Shizuku sau mỗi lần khởi động máy.")
+                    .setPositiveButton("Mở Shizuku", (d, w) -> {
+                        if (!ShizukuShell.openShizuku(this)) toast("Không mở được Shizuku");
+                    })
+                    .setNegativeButton("Đóng", null)
+                    .show();
+            return;
+        }
+        if (!ShizukuShell.hasPermission()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Cấp quyền Shizuku")
+                    .setMessage("Khi hộp thoại hiện lên, chọn “Cho phép”.")
+                    .setPositiveButton("Yêu cầu quyền", (d, w) -> {
+                        ShizukuShell.requestPermission();
+                        toast("Chọn Cho phép trong hộp thoại Shizuku");
+                    })
+                    .setNegativeButton("Đóng", null)
+                    .show();
+            return;
+        }
+        toast("Đang kết nối Shizuku…");
+        ShizukuShell.connect(this, (ok, message) -> runOnUiThread(() -> {
+            toast(message);
+            refreshPermissions();
+        }));
     }
 
     /** Bật luồng màn hình hoặc tắt nếu đang chạy. */
@@ -317,7 +360,7 @@ public class MainActivity extends Activity {
             toast("Đang có macro/Auto Roll chạy — bấm Dừng trước");
             return;
         }
-        if (!isAccessibilityEnabled()) {
+        if (!isAccessibilityEnabled() && !ShizukuShell.isReady()) {
             new AlertDialog.Builder(this)
                     .setTitle("Cần quyền thao tác")
                     .setMessage("AutoMacro cần dịch vụ trợ năng (hoặc Shizuku) để chạm/vuốt thay bạn.")
@@ -538,9 +581,19 @@ public class MainActivity extends Activity {
     private void showDiagnostics() {
         StringBuilder sb = new StringBuilder();
         sb.append("Trợ năng: ").append(isAccessibilityEnabled() ? "bật" : "TẮT").append('\n');
-        sb.append("Shizuku: ")
-                .append(ShizukuShell.isShizukuInstalled(this) ? "có cài (không dùng)" : "không có")
-                .append('\n');
+        sb.append("Shizuku: ");
+        if (ShizukuShell.isReady()) {
+            sb.append("sẵn sàng (chạm 1–3 ms)");
+        } else if (!ShizukuShell.isShizukuInstalled(this)) {
+            sb.append("chưa cài");
+        } else if (!ShizukuShell.isServerRunning()) {
+            sb.append("chưa chạy");
+        } else if (!ShizukuShell.hasPermission()) {
+            sb.append("chưa cấp quyền");
+        } else {
+            sb.append("chưa kết nối");
+        }
+        sb.append('\n');
         ScreenStream s = ScreenStream.get(this);
         sb.append("Luồng màn hình: ").append(s.isReady()
                 ? s.frames() + " khung, " + s.size()[0] + "×" + s.size()[1] : "tắt").append('\n');
