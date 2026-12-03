@@ -123,6 +123,7 @@ public class AutoRollActivity extends Activity {
         scanBottom.setText(String.format(java.util.Locale.US, "%.0f",
                 AutoRollPrefs.scanBottom(this) * 100));
         findViewById(R.id.dragScanArea).setOnClickListener(v -> dragScanArea());
+        findViewById(R.id.resetTftPreset).setOnClickListener(v -> resetTftPreset());
         findViewById(R.id.autoDetectShop).setOnClickListener(v -> autoDetectShop());
         findViewById(R.id.showScanArea).setOnClickListener(v -> showScanArea());
         findViewById(R.id.saveScanShot).setOnClickListener(v -> saveScanShot());
@@ -446,6 +447,15 @@ public class AutoRollActivity extends Activity {
         out[2] = right;
         out[3] = y1;
         ok[0] = true;
+    }
+
+    /** Đưa vùng quét và nút Roll về đúng bố cục shop TFT VN (5 thẻ, dải trên). */
+    private void resetTftPreset() {
+        AutoRollPrefs.saveScanRect(this, 0.33f, 0.295f, 1.0f, 0.365f);
+        AutoRollPrefs.saveRefresh(this, 0.93f, 0.746f);
+        loadConfig();
+        Toast.makeText(this, "Đã đặt lại vùng quét + nút Đổi lại theo mẫu TFT",
+                Toast.LENGTH_LONG).show();
     }
 
     /** Khoanh vùng OCR lên trên game để người dùng thấy app đang đọc chỗ nào. */

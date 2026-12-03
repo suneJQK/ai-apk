@@ -63,11 +63,11 @@ public final class AutoRollPrefs {
 
     /** Nút "Đổi lại" của shop TFT VN: góc phải dưới. */
     public static float refreshX(Context ctx) {
-        return p(ctx).getFloat(K_REFRESH_X, 0.93f);
+        return p(ctx).getFloat(K_REFRESH_X, 0.930f);
     }
 
     public static float refreshY(Context ctx) {
-        return p(ctx).getFloat(K_REFRESH_Y, 0.79f);
+        return p(ctx).getFloat(K_REFRESH_Y, 0.746f);
     }
 
     public static void saveRefresh(Context ctx, float x, float y) {

@@ -1177,8 +1177,11 @@ public class MacroAccessibilityService extends AccessibilityService {
             // Dải tên tướng rất thấp (khoảng 60–110 px): phóng to để ML Kit
             // đọc chữ nhỏ chính xác hơn. Ảnh đủ lớn thì giữ nguyên cho nhanh.
             if (crop.getHeight() < 150) {
-                Bitmap big = Bitmap.createScaledBitmap(crop, crop.getWidth() * 2,
-                        crop.getHeight() * 2, true);
+                // Đủ để chữ cao ~40–60 px sau phóng to: ML Kit đọc chính xác
+                // mà không phải xử lý ảnh quá lớn.
+                int scale = Math.min(3, Math.max(2, 190 / Math.max(1, crop.getHeight())));
+                Bitmap big = Bitmap.createScaledBitmap(crop,
+                        crop.getWidth() * scale, crop.getHeight() * scale, true);
                 if (big != crop) crop = big;
             } else if (crop.getWidth() < 720) {
                 Bitmap big = Bitmap.createScaledBitmap(crop, crop.getWidth() * 2,

@@ -231,6 +231,12 @@
             android:text="✥ Kéo khung chọn vùng quét" />
 
         <Button
+            android:id="@+id/resetTftPreset"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="↺ Về mặc định TFT (vùng quét + nút Đổi lại)" />
+
+        <Button
             android:id="@+id/autoDetectShop"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
