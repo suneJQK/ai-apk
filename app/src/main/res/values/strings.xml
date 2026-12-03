@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">AutoMacro</string>
+    <string name="app_name">AutoMacro Pro</string>
     <string name="a11y_label">AutoMacro - điều khiển macro</string>
     <string name="a11y_summary">Cho phép AutoMacro chạm, vuốt và bấm phím để chạy macro bạn đã tạo.</string>
     <string name="a11y_description">Dịch vụ này chỉ thực hiện các thao tác trong macro do bạn bấm chạy. Không đọc, thu thập hay gửi nội dung màn hình ra ngoài.</string>
