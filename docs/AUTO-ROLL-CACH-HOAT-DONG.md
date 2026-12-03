@@ -208,3 +208,51 @@ Khi cắt nên chọn:
 
 Mẫu nhỏ quá (< 20×20) dễ khớp nhầm; lớn quá thì chậm và dễ lệch khi UI đổi.
 Khoảng tốt nhất: **30×30 đến 160×160**.
+
+
+## 8. Sự cố "mở app là tự tắt" và cách chẩn đoán
+
+Triệu chứng: chạm icon, màn hình đen một nhịp rồi về launcher, không có thông báo
+lỗi, không kịp hiện gì. Đây là crash trong lúc khởi tạo **trước khi** Activity vẽ
+ra, nên không thể dùng toast/dialog để báo.
+
+### Ba nguyên nhân đã gặp
+
+1. **Provider của Shizuku chưa được khai báo trong manifest.** Khi đó `Shizuku.pingBinder()`
+   luôn false và Shizuku không bao giờ gửi binder. Provider nằm ở source set
+   `app/src/full/AndroidManifest.xml` và chỉ bản flavor `full` có nó.
+2. **Thiếu artifact của thư viện.** `dev.rikka.shizuku:api` khai báo các lớp
+   `moe.shizuku.server.*` trong POM nhưng d8 **không** tự kéo chúng vào APK. Phải khai
+   báo đủ **api + provider + aidl + shared**. Thiếu một cái là
+   `NoClassDefFoundError` đúng lúc `ShizukuProvider.onCreate` chạy → app chết ngay.
+3. **Xung đột tên authority** nếu app khác trong máy dùng cùng `${applicationId}.shizuku`.
+
+### Công cụ đã thêm
+
+| Công cụ | Việc làm |
+| --- | --- |
+| `App.java` | `UncaughtExceptionHandler` ghi toàn bộ stack ra `files/last-crash.txt` |
+| Lần mở sau | Dialog "Lần mở trước app bị dừng" + nút **Sao chép** |
+| ⋮ Khác → Lịch sử lỗi | Xem toàn bộ log, sao chép, xoá |
+| `scripts/verify-dex-references.py` | CI chặn build nếu APK thiếu lớp bắt buộc (Shizuku, App, ShellService…) |
+
+Script chạy trên chính file APK sau khi build, đọc bảng `type_ids` của từng
+`classes*.dex`, nên phát hiện được cả trường hợp d8 "biên dịch vui vẻ" nhưng lớp
+không có thật trong gói.
+
+### Hai bản build
+
+| Bản | Gói | Shizuku |
+| --- | --- | --- |
+| `AutoMacro-v1.0-debug.apk` | `com.sunejqk.automacro` | Đầy đủ — có provider, kết nối được |
+| `AutoMacro-LITE-debug.apk` | `com.sunejqk.automacro.lite` | Không provider, chỉ dùng trợ năng |
+
+Bản LITE dùng để **cài song song** và xác định nhanh lỗi có nằm ở đường Shizuku hay
+không: nếu LITE mở được mà bản đầy đủ tự tắt, nguyên nhân chắc chắn ở provider/binder.
+
+### Cách lấy log khi app vẫn không mở được
+
+```bash
+adb logcat -b crash -d | grep -A 40 automacro
+```
+hoặc trên máy: Cài đặt → Ứng dụng → AutoMacro → Báo cáo lỗi (tuỳ hãng).
