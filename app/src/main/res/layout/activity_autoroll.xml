@@ -231,6 +231,12 @@
             android:text="✥ Kéo khung chọn vùng quét" />
 
         <Button
+            android:id="@+id/checkDirectRead"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="🔎 Kiểm tra game có cho đọc trực tiếp không" />
+
+        <Button
             android:id="@+id/resetTftPreset"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

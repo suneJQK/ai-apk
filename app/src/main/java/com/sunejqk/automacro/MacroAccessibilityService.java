@@ -23,6 +23,7 @@ import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -810,6 +811,86 @@ public class MacroAccessibilityService extends AccessibilityService {
                     return false;
             }
         }
+    }
+
+    // ------------------------- Đọc trực tiếp cây giao diện -------------------------
+
+    /** Một nhãn đọc được từ app đang mở, kèm khung toạ độ trên màn hình. */
+    public static final class UiLabel {
+        public final String text;
+        public final android.graphics.Rect bounds;
+
+        UiLabel(String text, android.graphics.Rect bounds) {
+            this.text = text;
+            this.bounds = bounds;
+        }
+    }
+
+    /**
+     * Đọc text trực tiếp từ cây accessibility của app đang hiện (không chụp
+     * màn hình, không OCR). Trả về danh sách nhãn có toạ độ.
+     *
+     * <p>Chỉ hoạt động nếu app đó cung cấp nội dung cho trợ năng. Game vẽ
+     * bằng engine (Unity/UE/Native) thường chỉ có một view rỗng nên danh sách
+     * trả về rỗng — đó chính là câu trả lời "game có cho đọc không".</p>
+     */
+    public java.util.List<UiLabel> readScreenLabels() {
+        java.util.List<UiLabel> out = new java.util.ArrayList<>();
+        if (instance == null) return out;
+        final CountDownLatch latch = new CountDownLatch(1);
+        main.post(() -> {
+            try {
+                AccessibilityNodeInfo root = getRootInActiveWindow();
+                if (root != null) {
+                    walkNode(root, out, 0);
+                    root.recycle();
+                }
+            } catch (Exception ignored) {
+            }
+            latch.countDown();
+        });
+        try {
+            latch.await(1500, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return out;
+    }
+
+    private void walkNode(AccessibilityNodeInfo node,
+                          java.util.List<UiLabel> out, int depth) {
+        if (node == null || depth > 40 || out.size() > 300) return;
+        CharSequence text = node.getText();
+        CharSequence desc = node.getContentDescription();
+        CharSequence label = (text != null && text.length() > 0) ? text : desc;
+        if (label != null && label.length() > 0 && label.length() < 40) {
+            android.graphics.Rect r = new android.graphics.Rect();
+            node.getBoundsInScreen(r);
+            if (r.width() > 0 && r.height() > 0) {
+                out.add(new UiLabel(label.toString().trim(), r));
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child != null) {
+                walkNode(child, out, depth + 1);
+                child.recycle();
+            }
+        }
+    }
+
+    /** Tóm tắt nhanh: app đang mở có bao nhiêu nhãn đọc được và vài ví dụ. */
+    public String describeUiLabels() {
+        java.util.List<UiLabel> labels = readScreenLabels();
+        if (labels.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        int n = 0;
+        for (UiLabel l : labels) {
+            if (sb.length() > 0) sb.append(" · ");
+            sb.append(l.text);
+            if (++n >= 8) break;
+        }
+        return labels.size() + " nhãn: " + sb;
     }
 
     // ------------------------- Hiển thị vùng quét -------------------------

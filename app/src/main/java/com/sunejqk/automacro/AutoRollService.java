@@ -48,6 +48,7 @@ public class AutoRollService extends Service {
     private static volatile int bought = 0;
     private static volatile String lastSeen = "";
     private static volatile String lastError = "";
+    private static volatile String foundVia = "";
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private Thread worker;
@@ -76,6 +77,11 @@ public class AutoRollService extends Service {
 
     public static String lastError() {
         return lastError;
+    }
+
+    /** "cây giao diện" nếu mua bằng text trực tiếp, rỗng nếu phải OCR. */
+    public static String foundVia() {
+        return foundVia;
     }
 
     public static void start(Context ctx) {
@@ -225,6 +231,46 @@ public class AutoRollService extends Service {
                 }
                 float[] rect = AutoRollPrefs.scanRect(this);
 
+                // 1) Ưu tiên đọc thẳng text từ cây accessibility của game:
+                // không chụp, không OCR, trễ thấp hơn hẳn. Nếu game không cung
+                // cấp nội dung (Unity/UE thường vậy) thì rơi xuống nhánh OCR.
+                List<MacroAccessibilityService.UiLabel> labels = svc.readScreenLabels();
+                if (!labels.isEmpty()) {
+                    Set<String> misreadUi = new java.util.HashSet<>();
+                    List<Found> direct = new ArrayList<>();
+                    for (MacroAccessibilityService.UiLabel label : labels) {
+                        String norm = AutoRollPrefs.normalize(label.text);
+                        if (norm.length() < 2 || norm.length() > 20) continue;
+                        String hit = matchChampion(norm, targets);
+                        if (hit == null) {
+                            misreadUi.add(label.text);
+                            continue;
+                        }
+                        direct.add(new Found(hit, label.bounds.centerX(), label.bounds.centerY()));
+                    }
+                    if (!direct.isEmpty()) {
+                        foundVia = "cây giao diện";
+                        lastSeen = "UI: " + joinLabels(labels);
+                        Found f = direct.get(0);
+                        status = "Thấy " + f.name + " (UI) → mua";
+                        updateStatus();
+                        if (svc.tapSync(f.x, f.y)) {
+                            bought++;
+                            lastError = "";
+                            if (stopAfterBuy) {
+                                status = "Đã mua " + f.name;
+                                break;
+                            }
+                            if (!sleep(buyDelay)) break;
+                            continue;
+                        }
+                        lastError = "chạm mua bị từ chối";
+                    } else if (!misreadUi.isEmpty()) {
+                        lastError = "UI đọc: " + bestGuess(joinLabels(labels));
+                    }
+                }
+
+                // 2) Không đọc được / không khớp → chụp vùng shop và OCR.
                 Bitmap crop = svc.captureRegion(rect[0], rect[1], rect[2], rect[3]);
                 if (crop == null) {
                     lastError = svc.lastScreenshotError();
@@ -235,6 +281,7 @@ public class AutoRollService extends Service {
                     continue;
                 }
 
+                foundVia = "";
                 String hash = signature(crop);
                 if (hash.equals(lastHash)) {
                     // Khung hình chưa đổi (đang chờ game phản hồi) — không OCR lại.
@@ -408,6 +455,16 @@ public class AutoRollService extends Service {
             if (match) return champ;
         }
         return null;
+    }
+
+    private static String joinLabels(List<MacroAccessibilityService.UiLabel> labels) {
+        StringBuilder sb = new StringBuilder();
+        for (MacroAccessibilityService.UiLabel l : labels) {
+            if (sb.length() > 0) sb.append(" · ");
+            sb.append(l.text);
+            if (sb.length() > 120) break;
+        }
+        return sb.toString();
     }
 
     /** Tên gần đúng đọc được, để hiện chẩn đoán khi không khớp tướng nào. */

@@ -123,6 +123,7 @@ public class AutoRollActivity extends Activity {
         scanBottom.setText(String.format(java.util.Locale.US, "%.0f",
                 AutoRollPrefs.scanBottom(this) * 100));
         findViewById(R.id.dragScanArea).setOnClickListener(v -> dragScanArea());
+        findViewById(R.id.checkDirectRead).setOnClickListener(v -> checkDirectRead());
         findViewById(R.id.resetTftPreset).setOnClickListener(v -> resetTftPreset());
         findViewById(R.id.autoDetectShop).setOnClickListener(v -> autoDetectShop());
         findViewById(R.id.showScanArea).setOnClickListener(v -> showScanArea());
@@ -449,6 +450,36 @@ public class AutoRollActivity extends Activity {
         ok[0] = true;
     }
 
+    /**
+     * Cho biết game đang mở có cung cấp text cho trợ năng hay không.
+     * Có → Auto Roll đọc trực tiếp, không cần chụp/OCR. Không → buộc phải OCR.
+     */
+    private void checkDirectRead() {
+        MacroAccessibilityService svc = MacroAccessibilityService.get();
+        if (svc == null) {
+            Toast.makeText(this, "Bật trợ năng AutoMacro trước", Toast.LENGTH_LONG).show();
+            return;
+        }
+        moveTaskToBack(true);
+        handler.postDelayed(() -> {
+            String summary = svc.describeUiLabels();
+            String msg;
+            if (summary.isEmpty()) {
+                msg = "Game KHÔNG cung cấp nội dung cho trợ năng "
+                        + "(engine tự vẽ). Auto Roll phải chụp màn hình + OCR.";
+            } else {
+                msg = "Game CÓ cho đọc trực tiếp. " + summary
+                        + "\n\nAuto Roll sẽ ưu tiên đọc trực tiếp, chỉ OCR khi cần.";
+            }
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+            new AlertDialog.Builder(this)
+                    .setTitle("Đọc trực tiếp từ game")
+                    .setMessage(msg)
+                    .setPositiveButton("OK", null)
+                    .show();
+        }, 800);
+    }
+
     /** Đưa vùng quét và nút Roll về đúng bố cục shop TFT VN (5 thẻ, dải trên). */
     private void resetTftPreset() {
         AutoRollPrefs.saveScanRect(this, 0.33f, 0.295f, 1.0f, 0.365f);
@@ -525,9 +556,10 @@ public class AutoRollActivity extends Activity {
                 + " • Mua " + AutoRollService.bought());
         String seen = AutoRollService.lastSeen();
         String lỗi = AutoRollService.lastError();
+        String via = AutoRollService.foundVia();
         String text = seen == null || seen.isEmpty()
-                ? "OCR gần nhất: (chưa có)"
-                : "OCR gần nhất: " + seen;
+                ? "Đọc được gần nhất: (chưa có)"
+                : (via.isEmpty() ? "OCR gần nhất: " : "Đọc trực tiếp: ") + seen;
         if (lỗi != null && !lỗi.isEmpty()) text += "\nLỗi: " + lỗi;
         lastSeen.setText(text);
         refreshScanFields();
