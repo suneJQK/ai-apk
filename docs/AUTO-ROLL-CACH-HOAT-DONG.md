@@ -101,6 +101,26 @@ lặp:
 - **Menu nổi**: mục **👁 Vùng quét Auto Roll** → bật/tắt khung đó ngay khi đang chơi.
 - **💾 Lưu ảnh vùng quét OCR** → lưu đúng ảnh đã đưa vào OCR vào `Pictures/AutoMacro/scan-….png` (Android 10+ dùng MediaStore). Mở ảnh này so với dòng "OCR gần nhất" để biết app đọc đúng chỗ chưa.
 
+## 5b. Vì sao app từng "roll mất" tướng vừa hiện
+
+Trước đây sau khi bấm **Đổi lại**, app chụp lại vùng shop **ngay lập tức**. Lúc đó game
+chưa vẽ xong hàng mới, nên ảnh vẫn là hàng cũ → không thấy tướng mục tiêu → app bấm
+Đổi lại lần nữa và **xoá mất đúng hàng vừa ra**. Với tướng hiếm/cost cao, cảm giác là
+"thấy nó rồi mà vẫn roll".
+
+Bản mới dùng 3 chốt:
+
+1. **Sau khi roll phải thấy khung hình đổi** (`awaitingShopChange`) mới được xét tiếp.
+   Shop chưa đổi thì chỉ chờ, không bấm thêm.
+2. **Khung vừa đổi trong 120 ms** → chờ thêm 120 ms cho game vẽ xong chữ rồi mới OCR,
+   tránh đọc phải ảnh nửa vời (thẻ hiện nhưng chữ chưa ra).
+3. Nếu quá **900 ms** mà shop không đổi, app báo "Đổi lại không đổi được shop — kiểm
+   tra toạ độ" thay vì bấm liên tục.
+
+Thêm: toạ độ chạm giờ chia đúng cả **trục dọc** khi ảnh bị phóng to (trước chỉ chia trục
+ngang → chạm lệch xuống dưới), và mặc định nghỉ sau mua giảm 180 → **90 ms**, nghỉ roll
+250 → **180 ms**. Các mức này đọc lại mỗi vòng nên chỉnh lúc đang chạy có hiệu lực ngay.
+
 ## 6. Vì sao có thể vẫn không mua
 
 | Hiện tượng | Nguyên nhân thường gặp | Cách xử lý |
