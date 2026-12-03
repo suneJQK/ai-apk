@@ -614,11 +614,15 @@ public class AutoRollActivity extends Activity {
                 + " • Roll " + AutoRollService.rolls()
                 + " • Mua " + AutoRollService.bought());
         String seen = AutoRollService.lastSeen();
+        String boughtName = AutoRollService.lastBoughtName();
         String lỗi = AutoRollService.lastError();
         String via = AutoRollService.foundVia();
         String text = seen == null || seen.isEmpty()
                 ? "Đọc được gần nhất: (chưa có)"
                 : (via.isEmpty() ? "OCR gần nhất: " : "Đọc trực tiếp: ") + seen;
+        if (boughtName != null && !boughtName.isEmpty()) {
+            text += "\nĐã mua gần nhất: " + boughtName;
+        }
         if (lỗi != null && !lỗi.isEmpty()) text += "\nLỗi: " + lỗi;
         ScreenStream stream = ScreenStream.get(this);
         String src = stream.isReady()
