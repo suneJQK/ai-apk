@@ -6,15 +6,16 @@ import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
-import android.view.Menu;
-import android.view.MenuItem;
 import android.view.View;
-import android.widget.ArrayAdapter;
-import android.widget.ListView;
+import android.widget.Button;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -23,28 +24,64 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
+/**
+ * Màn hình chính: trạng thái ba quyền (trợ năng, Shizuku, luồng màn hình),
+ * công cụ (cắt ảnh mẫu, Auto Roll, phím nổi) và danh sách macro.
+ */
 public class MainActivity extends Activity {
     private static final int REQ_EXPORT = 10;
     private static final int REQ_IMPORT = 11;
+    private static final int REQ_CAPTURE = 12;
 
     private final java.util.ArrayList<Macro> macros = new java.util.ArrayList<>();
-    private ArrayAdapter<Macro> adapter;
-    private TextView statusText;
-    private android.widget.Button floatingToggle;
+    private LinearLayout macroContainer;
+    private TextView emptyText;
+    private TextView macroCount;
+
+    private View dotA11y;
+    private View dotShizuku;
+    private View dotStream;
+    private TextView a11yState;
+    private TextView shizukuState;
+    private TextView streamState;
+    private TextView shizukuAction;
+    private TextView streamAction;
+    private Button floatButton;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
-        statusText = findViewById(R.id.statusText);
-        ListView list = findViewById(R.id.macroList);
-        TextView empty = findViewById(R.id.emptyText);
-        list.setEmptyView(empty);
+        macroContainer = findViewById(R.id.macroContainer);
+        emptyText = findViewById(R.id.emptyText);
+        macroCount = findViewById(R.id.macroCount);
+        a11yState = findViewById(R.id.a11yState);
+        shizukuState = findViewById(R.id.shizukuState);
+        streamState = findViewById(R.id.streamState);
+        shizukuAction = findViewById(R.id.shizukuAction);
+        streamAction = findViewById(R.id.streamAction);
+        dotA11y = findViewById(R.id.dotA11y);
+        dotShizuku = findViewById(R.id.dotShizuku);
+        dotStream = findViewById(R.id.dotStream);
+        floatButton = findViewById(R.id.toolFloat);
 
-        adapter = new MacroAdapter();
-        list.setAdapter(adapter);
+        findViewById(R.id.rowA11y).setOnClickListener(v -> {
+            if (MacroAccessibilityService.isConnected()) {
+                toast("Trợ năng đang chạy");
+            } else {
+                openAccessibilitySettings();
+            }
+        });
+        findViewById(R.id.rowShizuku).setOnClickListener(v -> showShizukuSheet());
+        findViewById(R.id.rowStream).setOnClickListener(v -> toggleStream());
 
+        findViewById(R.id.toolCrop).setOnClickListener(v ->
+                startActivity(new Intent(this, CropActivity.class)));
+        findViewById(R.id.toolTemplates).setOnClickListener(v -> showTemplates());
+        findViewById(R.id.toolAutoRoll).setOnClickListener(v ->
+                startActivity(new Intent(this, AutoRollActivity.class)));
+        findViewById(R.id.toolFloat).setOnClickListener(v -> toggleFloatingMenu());
         findViewById(R.id.addMacro).setOnClickListener(v -> {
             Macro m = Macro.blank();
             MacroStore.save(this, m);
@@ -54,31 +91,447 @@ public class MainActivity extends Activity {
         findViewById(R.id.stopAll).setOnClickListener(v -> {
             MacroRunnerService.stop(this);
             AutoRollService.stop(this);
-            Toast.makeText(this, "Đã gửi lệnh dừng", Toast.LENGTH_SHORT).show();
+            toast("Đã gửi lệnh dừng");
         });
-        findViewById(R.id.autoRoll).setOnClickListener(v ->
-                startActivity(new Intent(this, AutoRollActivity.class)));
-        floatingToggle = findViewById(R.id.floatingToggle);
-        floatingToggle.setOnClickListener(v -> toggleFloatingMenu());
-        statusText.setOnClickListener(v -> openAccessibilitySettings());
+        findViewById(R.id.moreMenu).setOnClickListener(v -> showMoreMenu());
 
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         }
-
-        if (!getPreferences(MODE_PRIVATE).getBoolean("seen_help", false)) {
-            getPreferences(MODE_PRIVATE).edit().putBoolean("seen_help", true).apply();
-            showHelp();
-        }
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        refresh();
-        updateFloatingToggle();
+        refreshMacros();
+        refreshPermissions();
+        updateFloatButton();
+    }
+
+    // ------------------------------------------------------------- trạng thái
+
+    private void refreshPermissions() {
+        boolean a11y = isAccessibilityEnabled();
+        setDot(dotA11y, a11y);
+        a11yState.setText(a11y ? "Đang chạy" : "Chưa bật — bấm để bật");
+
+        boolean shizukuReady = ShizukuShell.isReady();
+        if (shizukuReady) {
+            setDot(dotShizuku, true);
+            shizukuState.setText("Đã kết nối — chạm nhanh 1–3 ms");
+            shizukuAction.setText("Ngắt");
+        } else if (!ShizukuShell.isShizukuInstalled(this)) {
+            setDot(dotShizuku, null);
+            shizukuState.setText("Chưa cài Shizuku (không bắt buộc)");
+            shizukuAction.setText("Tìm hiểu ›");
+        } else {
+            setDot(dotShizuku, false);
+            String err = ShizukuShell.lastError();
+            shizukuState.setText(err == null || err.isEmpty()
+                    ? "Đã cài — chưa kết nối" : err);
+            shizukuAction.setText("Kết nối ›");
+        }
+
+        ScreenStream stream = ScreenStream.get(this);
+        boolean live = stream.isReady();
+        setDot(dotStream, live);
+        if (live) {
+            streamState.setText("Đang chạy — " + stream.frames() + " khung");
+            streamAction.setText("Tắt");
+        } else {
+            streamState.setText("Chưa bật — dùng ảnh chụp (chậm hơn)");
+            streamAction.setText("Bật ›");
+        }
+    }
+
+    /** null = không áp dụng, false = chưa, true = đã. */
+    private void setDot(View dot, Boolean on) {
+        GradientDrawable g;
+        if (on == null) {
+            g = circle(Color.parseColor("#55636E"));
+        } else if (on) {
+            g = circle(Color.parseColor("#3DDC84"));
+        } else {
+            g = circle(Color.parseColor("#FFB020"));
+        }
+        dot.setBackground(g);
+    }
+
+    private static GradientDrawable circle(int color) {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(color);
+        return g;
+    }
+
+    // -------------------------------------------------------------- Shizuku
+
+    private void showShizukuSheet() {
+        if (ShizukuShell.isReady()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Shizuku")
+                    .setMessage("Đang dùng Shizuku để chạm nhanh 1–3 ms.\n\n"
+                            + "Nếu ngắt, app quay lại dùng dịch vụ trợ năng (chậm hơn ~30–60 ms "
+                            + "và có thể huỷ cử chỉ đang chạm khác).")
+                    .setPositiveButton("Ngắt", (d, w) -> {
+                        ShizukuShell.disconnect();
+                        refreshPermissions();
+                    })
+                    .setNegativeButton("Đóng", null)
+                    .show();
+            return;
+        }
+        if (!ShizukuShell.isShizukuInstalled(this)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Shizuku chưa được cài")
+                    .setMessage("Shizuku cho app chạy với quyền adb shell, nhờ đó chạm bằng "
+                            + "InputManager.injectInputEvent chỉ tốn 1–3 ms thay vì 30–60 ms, "
+                            + "và không huỷ cử chỉ khác đang chạm.\n\n"
+                            + "Cách cài:\n"
+                            + "1. Cài Shizuku từ CH Play.\n"
+                            + "2. Bật Tùy chọn nhà phát triển → Gỡ lỗi không dây.\n"
+                            + "3. Mở Shizuku → Bắt đầu.\n"
+                            + "4. Quay lại đây bấm Kết nối và cấp quyền.\n\n"
+                            + "Lưu ý: máy không root phải bật lại Shizuku sau mỗi lần khởi động.")
+                    .setPositiveButton("Đóng", null)
+                    .show();
+            return;
+        }
+        if (!ShizukuShell.isApiAvailable()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Shizuku chưa chạy")
+                    .setMessage("Mở ứng dụng Shizuku và bấm Bắt đầu, sau đó quay lại đây.\n\n"
+                            + "Nếu đã bật gỡ lỗi không dây mà vẫn không được, hãy khởi động lại "
+                            + "Shizuku.")
+                    .setPositiveButton("Mở Shizuku", (d, w) -> {
+                        try {
+                            startActivity(getPackageManager()
+                                    .getLaunchIntentForPackage(ShizukuShell.SHIZUKU_PACKAGE));
+                        } catch (Exception ignored) {
+                        }
+                    })
+                    .setNegativeButton("Đóng", null)
+                    .show();
+            return;
+        }
+        if (!ShizukuShell.hasPermission()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Cấp quyền Shizuku")
+                    .setMessage("AutoMacro cần được bạn cho phép trong Shizuku. "
+                            + "Khi hộp thoại hiện lên, chọn “Cho phép”.")
+                    .setPositiveButton("Yêu cầu quyền", (d, w) -> {
+                        ShizukuShell.requestPermission();
+                        toast("Chọn Cho phép trong hộp thoại Shizuku");
+                    })
+                    .setNegativeButton("Đóng", null)
+                    .show();
+            return;
+        }
+        toast("Đang kết nối Shizuku…");
+        ShizukuShell.connect(this, (ok, message) -> runOnUiThread(() -> {
+            toast(message);
+            refreshPermissions();
+        }));
+    }
+
+    /** Bật luồng màn hình hoặc tắt nếu đang chạy. */
+    private void toggleStream() {
+        ScreenStream stream = ScreenStream.get(this);
+        if (stream.isReady()) {
+            ScreenCaptureService.stop(this);
+            stream.postDelayedRefresh(this);
+            toast("Đã tắt luồng màn hình");
+            runOnUiThread(this::refreshPermissions);
+            new android.os.Handler(getMainLooper()).postDelayed(this::refreshPermissions, 500);
+            return;
+        }
+        MediaProjectionManager mpm =
+                (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+        startActivityForResult(mpm.createScreenCaptureIntent(), REQ_CAPTURE);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_CAPTURE) {
+            if (resultCode != RESULT_OK || data == null) {
+                toast("Bạn chưa cho phép ghi màn hình");
+                return;
+            }
+            ScreenCaptureService.start(this, resultCode, data);
+            toast("Đang bật luồng màn hình…");
+            new android.os.Handler(getMainLooper()).postDelayed(() -> {
+                ScreenStream s = ScreenStream.get(this);
+                if (s.isReady()) {
+                    toast("Luồng màn hình đã chạy");
+                } else {
+                    String err = s.lastError();
+                    toast("Không bật được luồng: " + (err == null ? "không rõ" : err));
+                }
+                refreshPermissions();
+            }, 1200);
+            return;
+        }
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        if (requestCode == REQ_EXPORT) {
+            try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                if (out == null) throw new Exception("no stream");
+                out.write(MacroStore.exportAll(this).getBytes(StandardCharsets.UTF_8));
+                toast("Đã xuất macro");
+            } catch (Exception e) {
+                toast("Xuất thất bại: " + e.getMessage());
+            }
+        } else if (requestCode == REQ_IMPORT) {
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                if (in == null) throw new Exception("no stream");
+                String json = new String(readAll(in), StandardCharsets.UTF_8);
+                int n = MacroStore.importJson(this, json);
+                toast("Đã nhập " + n + " macro");
+                refreshMacros();
+            } catch (Exception e) {
+                toast("Nhập thất bại: " + e.getMessage());
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ macro
+
+    private void refreshMacros() {
+        macros.clear();
+        macros.addAll(MacroStore.list(this));
+        macroContainer.removeAllViews();
+        for (Macro m : macros) {
+            macroContainer.addView(buildRow(m));
+        }
+        emptyText.setVisibility(macros.isEmpty() ? View.VISIBLE : View.GONE);
+        macroCount.setText(macros.size() + " macro");
+    }
+
+    private View buildRow(Macro m) {
+        View v = getLayoutInflater().inflate(R.layout.row_macro, macroContainer, false);
+        ((TextView) v.findViewById(R.id.macroName)).setText(m.name);
+        TextView badge = v.findViewById(R.id.macroBadge);
+        badge.setText(m.loopCount == 0 ? "∞" : m.loopCount + "×");
+        int images = 0;
+        int taps = 0;
+        for (MacroAction a : m.actions) {
+            if (a.usesImage()) images++;
+            else if (a.type == MacroAction.Type.TAP || a.type == MacroAction.Type.TAP_COLOR) taps++;
+        }
+        StringBuilder summary = new StringBuilder();
+        summary.append(m.actions.size()).append(" bước");
+        if (images > 0) summary.append(" • ").append(images).append(" nhận diện ảnh");
+        if (taps > 0) summary.append(" • ").append(taps).append(" chạm");
+        summary.append(" • nghỉ ").append(m.stepDelayMs).append("ms");
+        ((TextView) v.findViewById(R.id.macroSummary)).setText(summary.toString());
+        v.findViewById(R.id.runButton).setOnClickListener(x -> runMacro(m));
+        v.findViewById(R.id.editButton).setOnClickListener(x -> openEditor(m.id));
+        v.findViewById(R.id.deleteButton).setOnClickListener(x -> deleteMacro(m));
+        return v;
+    }
+
+    private void openEditor(String id) {
+        Intent i = new Intent(this, MacroEditActivity.class);
+        i.putExtra(MacroEditActivity.EXTRA_MACRO_ID, id);
+        startActivity(i);
+    }
+
+    private void runMacro(Macro m) {
+        if (MacroRunnerService.isRunning() || AutoRollService.isRunning()) {
+            toast("Đang có macro/Auto Roll chạy — bấm Dừng trước");
+            return;
+        }
+        if (!isAccessibilityEnabled() && !ShizukuShell.isReady()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Cần quyền thao tác")
+                    .setMessage("AutoMacro cần dịch vụ trợ năng (hoặc Shizuku) để chạm/vuốt thay bạn.")
+                    .setPositiveButton("Mở Cài đặt", (d, w) -> openAccessibilitySettings())
+                    .setNegativeButton("Đóng", null)
+                    .show();
+            return;
+        }
+        MacroRunnerService.start(this, m.id);
+        toast("Đang chạy: " + m.name + " — chuyển sang game");
+    }
+
+    private void deleteMacro(Macro m) {
+        new AlertDialog.Builder(this)
+                .setTitle("Xoá macro?")
+                .setMessage(m.name)
+                .setPositiveButton("Xoá", (d, w) -> {
+                    MacroStore.delete(this, m.id);
+                    refreshMacros();
+                })
+                .setNegativeButton("Huỷ", null)
+                .show();
+    }
+
+    // ----------------------------------------------------------------- công cụ
+
+    private void showTemplates() {
+        List<String> ids = TemplateStore.list(this);
+        if (ids.isEmpty()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Chưa có ảnh mẫu")
+                    .setMessage("Ảnh mẫu là một chi tiết nhỏ trên màn hình (icon, chữ, nút) "
+                            + "mà app sẽ tự tìm rồi chạm vào.\n\n"
+                            + "Bấm ✂ Cắt ảnh mẫu, kéo khung quanh chi tiết cần nhận diện, "
+                            + "đặt tên và lưu.")
+                    .setPositiveButton("Cắt ảnh mẫu", (d, w) ->
+                            startActivity(new Intent(this, CropActivity.class)))
+                    .setNegativeButton("Đóng", null)
+                    .show();
+            return;
+        }
+        String[] labels = new String[ids.size()];
+        for (int i = 0; i < ids.size(); i++) {
+            labels[i] = TemplateStore.label(this, ids.get(i));
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Ảnh mẫu (" + ids.size() + ")")
+                .setItems(labels, (d, which) -> showTemplateDetail(ids.get(which)))
+                .setNeutralButton("＋ Tạo mẫu", (d, w) ->
+                        startActivity(new Intent(this, CropActivity.class)))
+                .setNegativeButton("Đóng", null)
+                .show();
+    }
+
+    private void showTemplateDetail(String id) {
+        new AlertDialog.Builder(this)
+                .setTitle(TemplateStore.label(this, id))
+                .setMessage("Mẫu này dùng trong bước “Chạm vào ảnh” của macro.\n\n"
+                        + "App sẽ tự chụp màn hình, dò mẫu này rồi chạm đúng vị trí tìm thấy "
+                        + "— toạ độ không bị lệch khi đổi máy hoặc đổi độ phân giải.")
+                .setPositiveButton("Đổi tên", (d, w) -> renameTemplate(id))
+                .setNeutralButton("Xoá", (d, w) -> {
+                    TemplateStore.delete(this, id);
+                    toast("Đã xoá mẫu");
+                })
+                .setNegativeButton("Đóng", null)
+                .show();
+    }
+
+    private void renameTemplate(String id) {
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setText(TemplateStore.label(this, id));
+        input.setSelectAllOnFocus(true);
+        new AlertDialog.Builder(this)
+                .setTitle("Đổi tên mẫu")
+                .setView(input)
+                .setPositiveButton("Lưu", (d, w) -> {
+                    TemplateStore.setLabel(this, id, input.getText().toString().trim());
+                    showTemplates();
+                })
+                .setNegativeButton("Huỷ", null)
+                .show();
+    }
+
+    private void showTftTemplates() {
+        String[] items = {
+                "TFT - Vòng trận (mở game, chờ, bấm Sẵn sàng)",
+                "TFT - Vòng shop (quét 5 ô tướng + refresh)",
+                "Nhận diện ảnh - mẫu nút bấm (ví dụ)"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("Mẫu có sẵn")
+                .setItems(items, (d, which) -> {
+                    Macro m;
+                    if (which == 0) m = Macro.tftMatchTemplate();
+                    else if (which == 1) m = Macro.tftShopTemplate();
+                    else m = Macro.imageTemplate();
+                    MacroStore.save(this, m);
+                    toast("Toạ độ trong mẫu chỉ là ước lượng — chỉnh theo màn hình của bạn");
+                    openEditor(m.id);
+                })
+                .show();
+    }
+
+    private void showMoreMenu() {
+        String[] items = {"Xuất macro (JSON)", "Nhập macro (JSON)", "Hướng dẫn", "Kiểm tra quyền"};
+        new AlertDialog.Builder(this)
+                .setTitle("Khác")
+                .setItems(items, (d, which) -> {
+                    switch (which) {
+                        case 0: {
+                            Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                            create.addCategory(Intent.CATEGORY_OPENABLE);
+                            create.setType("application/json");
+                            create.putExtra(Intent.EXTRA_TITLE, "automacro-backup.json");
+                            startActivityForResult(create, REQ_EXPORT);
+                            break;
+                        }
+                        case 1: {
+                            Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                            open.addCategory(Intent.CATEGORY_OPENABLE);
+                            open.setType("*/*");
+                            startActivityForResult(open, REQ_IMPORT);
+                            break;
+                        }
+                        case 2:
+                            showHelp();
+                            break;
+                        default:
+                            showDiagnostics();
+                            break;
+                    }
+                })
+                .show();
+    }
+
+    private void showDiagnostics() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Trợ năng: ").append(isAccessibilityEnabled() ? "bật" : "TẮT").append('\n');
+        sb.append("Shizuku: ");
+        if (ShizukuShell.isReady()) {
+            sb.append("sẵn sàng");
+        } else if (!ShizukuShell.isShizukuInstalled(this)) {
+            sb.append("chưa cài");
+        } else if (!ShizukuShell.isApiAvailable()) {
+            sb.append("chưa chạy");
+        } else if (!ShizukuShell.hasPermission()) {
+            sb.append("chưa cấp quyền");
+        } else {
+            sb.append(ShizukuShell.lastError());
+        }
+        sb.append('\n');
+        ScreenStream s = ScreenStream.get(this);
+        sb.append("Luồng màn hình: ").append(s.isReady()
+                ? s.frames() + " khung, " + s.size()[0] + "×" + s.size()[1] : "tắt").append('\n');
+        sb.append("Ảnh mẫu: ").append(TemplateStore.count(this)).append('\n');
+        sb.append("Macro: ").append(MacroStore.list(this).size()).append('\n');
+        MacroAccessibilityService svc = MacroAccessibilityService.get();
+        if (svc != null) {
+            android.graphics.Point p = svc.screenSize();
+            sb.append("Màn hình: ").append(p.x).append("×").append(p.y);
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Chẩn đoán")
+                .setMessage(sb.toString())
+                .setPositiveButton("Đóng", null)
+                .show();
+    }
+
+    private void showHelp() {
+        new AlertDialog.Builder(this)
+                .setTitle("Cách dùng")
+                .setMessage("1. Bật DỊCH VỤ TRỢ NĂNG — bắt buộc để chạm/vuốt.\n\n"
+                        + "2. (Khuyến nghị) Kết nối SHIZUKU — chạm nhanh 1–3 ms thay vì 30–60 ms.\n\n"
+                        + "3. (Khuyến nghị) Bật LUỒNG MÀN HÌNH — đọc màn hình nhanh hơn nhiều so "
+                        + "với ảnh chụp từng lần, dùng cho cả nhận diện ảnh lẫn Auto Roll.\n\n"
+                        + "4. Tạo macro: bấm ＋ Macro mới, thêm các bước:\n"
+                        + "   • Chạm theo toạ độ (% màn hình)\n"
+                        + "   • Chạm vào ảnh — tự tìm ảnh mẫu rồi chạm đúng chỗ (không lệch khi "
+                        + "đổi máy)\n"
+                        + "   • Chờ ảnh xuất hiện — dừng đúng lúc màn hình đã tải xong\n"
+                        + "   • Chạm theo màu — tìm điểm ảnh có màu chỉ định\n\n"
+                        + "5. Cắt ảnh mẫu: mở đúng màn hình cần nhận diện, bấm ✂ Cắt ảnh mẫu, "
+                        + "kéo khung quanh chi tiết KHÔNG đổi (icon, chữ, viền nút). Tránh vùng "
+                        + "có số, thanh máu hay hiệu ứng động.")
+                .setPositiveButton("Đã hiểu", null)
+                .show();
     }
 
     private void toggleFloatingMenu() {
@@ -88,32 +541,23 @@ public class MainActivity extends Activity {
         if (enable) {
             if (svc != null) {
                 svc.showFloatingMenu();
-                Toast.makeText(this, "Đã bật phím trợ năng nổi", Toast.LENGTH_SHORT).show();
+                toast("Đã bật phím nổi");
             } else {
-                Toast.makeText(this,
-                        "Bật dịch vụ trợ năng AutoMacro để dùng phím nổi", Toast.LENGTH_LONG).show();
+                toast("Bật dịch vụ trợ năng AutoMacro để dùng phím nổi");
                 openAccessibilitySettings();
             }
         } else if (svc != null) {
             svc.hideFloatingMenu();
         }
-        updateFloatingToggle();
+        updateFloatButton();
     }
 
-    private void updateFloatingToggle() {
-        if (floatingToggle == null) return;
-        floatingToggle.setText(FloatingMenuPrefs.enabled(this)
-                ? R.string.btn_floating_off : R.string.btn_floating_on);
+    private void updateFloatButton() {
+        if (floatButton == null) return;
+        floatButton.setText(FloatingMenuPrefs.enabled(this) ? "🕹 Phím nổi: BẬT" : "🕹 Phím nổi");
     }
 
-    private void refresh() {
-        macros.clear();
-        macros.addAll(MacroStore.list(this));
-        adapter.notifyDataSetChanged();
-        boolean on = isAccessibilityEnabled();
-        statusText.setText(on ? R.string.status_a11y_on : R.string.status_a11y_off);
-        statusText.setBackgroundColor(on ? 0xFFDFF0D8 : 0xFFEEEEEE);
-    }
+    // ------------------------------------------------------------- trợ năng
 
     private boolean isAccessibilityEnabled() {
         if (MacroAccessibilityService.isConnected()) return true;
@@ -125,132 +569,16 @@ public class MainActivity extends Activity {
     }
 
     private void openAccessibilitySettings() {
-        Toast.makeText(this, "Tìm AutoMacro và bật dịch vụ trợ năng", Toast.LENGTH_LONG).show();
+        toast("Tìm AutoMacro và bật dịch vụ trợ năng");
         try {
             startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         } catch (Exception e) {
-            Toast.makeText(this, "Không mở được Cài đặt trợ năng", Toast.LENGTH_SHORT).show();
+            toast("Không mở được Cài đặt trợ năng");
         }
     }
 
-    private void showTftTemplates() {
-        String[] items = {
-                "TFT - Vòng trận (mở game, chờ, bấm Sẵn sàng)",
-                "TFT - Vòng shop (quét 5 ô tướng + refresh)"
-        };
-        new AlertDialog.Builder(this)
-                .setTitle("Chọn mẫu TFT")
-                .setItems(items, (d, which) -> {
-                    Macro m = which == 0 ? Macro.tftMatchTemplate() : Macro.tftShopTemplate();
-                    MacroStore.save(this, m);
-                    Toast.makeText(this,
-                            "Toạ độ trong mẫu chỉ là ước lượng — hãy chỉnh theo màn hình của bạn",
-                            Toast.LENGTH_LONG).show();
-                    openEditor(m.id);
-                })
-                .show();
-    }
-
-    private void openEditor(String id) {
-        Intent i = new Intent(this, MacroEditActivity.class);
-        i.putExtra(MacroEditActivity.EXTRA_MACRO_ID, id);
-        startActivity(i);
-    }
-
-    private void runMacro(Macro m) {
-        if (MacroRunnerService.isRunning() || AutoRollService.isRunning()) {
-            Toast.makeText(this, "Đang có macro/Auto Roll chạy — bấm Dừng trước", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        if (!isAccessibilityEnabled()) {
-            new AlertDialog.Builder(this)
-                    .setTitle("Cần bật trợ năng")
-                    .setMessage("AutoMacro cần dịch vụ trợ năng để chạm/vuốt thay bạn. Bật xong quay lại app rồi bấm Chạy.")
-                    .setPositiveButton("Mở Cài đặt", (d, w) -> openAccessibilitySettings())
-                    .setNegativeButton(R.string.btn_cancel, null)
-                    .show();
-            return;
-        }
-        MacroRunnerService.start(this, m.id);
-        Toast.makeText(this, "Đang chạy: " + m.name + " — chuyển sang game", Toast.LENGTH_SHORT).show();
-    }
-
-    private void deleteMacro(Macro m) {
-        new AlertDialog.Builder(this)
-                .setTitle("Xoá macro?")
-                .setMessage(m.name)
-                .setPositiveButton(R.string.btn_delete, (d, w) -> {
-                    MacroStore.delete(this, m.id);
-                    refresh();
-                })
-                .setNegativeButton(R.string.btn_cancel, null)
-                .show();
-    }
-
-    @Override
-    public boolean onCreateOptionsMenu(Menu menu) {
-        menu.add(0, 1, 0, R.string.menu_export);
-        menu.add(0, 2, 1, R.string.menu_import);
-        menu.add(0, 3, 2, R.string.menu_help);
-        return true;
-    }
-
-    @Override
-    public boolean onOptionsItemSelected(MenuItem item) {
-        switch (item.getItemId()) {
-            case 1:
-                Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-                create.addCategory(Intent.CATEGORY_OPENABLE);
-                create.setType("application/json");
-                create.putExtra(Intent.EXTRA_TITLE, "automacro-backup.json");
-                startActivityForResult(create, REQ_EXPORT);
-                return true;
-            case 2:
-                Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                open.addCategory(Intent.CATEGORY_OPENABLE);
-                open.setType("*/*");
-                startActivityForResult(open, REQ_IMPORT);
-                return true;
-            case 3:
-                showHelp();
-                return true;
-            default:
-                return super.onOptionsItemSelected(item);
-        }
-    }
-
-    private void showHelp() {
-        new AlertDialog.Builder(this)
-                .setTitle("Hướng dẫn")
-                .setMessage(R.string.help_text)
-                .setPositiveButton("Đã hiểu", null)
-                .show();
-    }
-
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
-        Uri uri = data.getData();
-        if (requestCode == REQ_EXPORT) {
-            try (OutputStream out = getContentResolver().openOutputStream(uri)) {
-                if (out == null) throw new Exception("no stream");
-                out.write(MacroStore.exportAll(this).getBytes(StandardCharsets.UTF_8));
-                Toast.makeText(this, "Đã xuất macro", Toast.LENGTH_SHORT).show();
-            } catch (Exception e) {
-                Toast.makeText(this, "Xuất thất bại: " + e.getMessage(), Toast.LENGTH_LONG).show();
-            }
-        } else if (requestCode == REQ_IMPORT) {
-            try (InputStream in = getContentResolver().openInputStream(uri)) {
-                if (in == null) throw new Exception("no stream");
-                String json = new String(readAll(in), StandardCharsets.UTF_8);
-                int n = MacroStore.importJson(this, json);
-                Toast.makeText(this, "Đã nhập " + n + " macro", Toast.LENGTH_SHORT).show();
-                refresh();
-            } catch (Exception e) {
-                Toast.makeText(this, "Nhập thất bại: " + e.getMessage(), Toast.LENGTH_LONG).show();
-            }
-        }
+    private void toast(String msg) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
     }
 
     private static byte[] readAll(InputStream in) throws java.io.IOException {
@@ -259,29 +587,5 @@ public class MainActivity extends Activity {
         int n;
         while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
         return out.toByteArray();
-    }
-
-    private class MacroAdapter extends ArrayAdapter<Macro> {
-        MacroAdapter() {
-            super(MainActivity.this, R.layout.row_macro, macros);
-        }
-
-        @Override
-        public View getView(int position, View convertView, android.view.ViewGroup parent) {
-            View v = convertView;
-            if (v == null) {
-                v = getLayoutInflater().inflate(R.layout.row_macro, parent, false);
-            }
-            Macro m = macros.get(position);
-            ((TextView) v.findViewById(R.id.macroName)).setText(m.name);
-            String loop = m.loopCount == 0 ? "lặp vô hạn" : m.loopCount + " vòng";
-            ((TextView) v.findViewById(R.id.macroSummary)).setText(
-                    m.actions.size() + " bước • " + loop + " • nghỉ bước " + m.stepDelayMs
-                            + "ms • nghỉ vòng " + m.loopDelayMs + "ms");
-            v.findViewById(R.id.runButton).setOnClickListener(x -> runMacro(m));
-            v.findViewById(R.id.editButton).setOnClickListener(x -> openEditor(m.id));
-            v.findViewById(R.id.deleteButton).setOnClickListener(x -> deleteMacro(m));
-            return v;
-        }
     }
 }
