@@ -46,8 +46,12 @@ public class CropActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        buildUi();
-        captureScreen();
+        try {
+            buildUi();
+            captureScreen();
+        } catch (Throwable t) {
+            CrashScreen.show(this, t);
+        }
     }
 
     private void buildUi() {

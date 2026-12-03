@@ -56,6 +56,14 @@ public class AutoRollActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        try {
+            buildUi();
+        } catch (Throwable t) {
+            CrashScreen.show(this, t);
+        }
+    }
+
+    private void buildUi() {
         setContentView(R.layout.activity_autoroll);
 
         statusText = findViewById(R.id.rollStatus);

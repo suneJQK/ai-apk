@@ -39,7 +39,6 @@ public class MacroRunnerService extends Service {
     private Macro macro;
     private PowerManager.WakeLock wakeLock;
     private String status = "Sẵn sàng";
-    private boolean usedShizuku;
 
     public static boolean isRunning() {
         return running;
@@ -401,9 +400,9 @@ public class MacroRunnerService extends Service {
         android.graphics.Point size = svc.screenSize();
         float px = rx * size.x;
         float py = ry * size.y;
-        usedShizuku = ShizukuShell.isReady();
-        if (!ShizukuShell.smartTap(px, py, (int) durationMs)) {
-            toast("Không chạm được — kiểm tra trợ năng/Shizuku");
+        MacroAccessibilityService s = MacroAccessibilityService.get();
+        if (s == null || !s.tapSync(px, py, durationMs)) {
+            toast("Không chạm được — kiểm tra dịch vụ trợ năng");
         }
     }
 
@@ -414,7 +413,7 @@ public class MacroRunnerService extends Service {
             return;
         }
         android.graphics.Point size = svc.screenSize();
-        ShizukuShell.smartSwipe(rx1 * size.x, ry1 * size.y,
+        svc.swipeSync(rx1 * size.x, ry1 * size.y,
                 rx2 * size.x, ry2 * size.y, durationMs);
     }
 

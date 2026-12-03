@@ -120,15 +120,14 @@ def main(apk):
 
 
 REQUIRED = [
-    # Thư viện Shizuku: thiếu bất kỳ lớp nào dưới đây là app chết lúc mở vì
-    # ShizukuProvider.onCreate chạy trước cả Activity.
-    "Lrikka/shizuku/Shizuku;",
-    "Lrikka/shizuku/ShizukuProvider;",
-    "Lrikka/shizuku/Shizuku$UserServiceArgs;",
-    "Lmoe/shizuku/server/IShizukuService;",
-    "Lmoe/shizuku/server/IRemoteProcess;",
-    "Lmoe/shizuku/server/IShizukuApplication;",
     # Lớp của app: nếu mất là build sai cấu hình.
+    "Lcom/sunejqk/automacro/CrashScreen;",
+    "Lcom/sunejqk/automacro/App;",
+    "Lcom/sunejqk/automacro/ImageMatch;",
+    "Lcom/sunejqk/automacro/TemplateStore;",
+    "Lcom/sunejqk/automacro/CropActivity;",
+    "Lcom/sunejqk/automacro/MainActivity;",
+    "Lcom/sunejqk/automacro/AutoRollService;",
     "Lcom/sunejqk/automacro/App;",
     "Lcom/sunejqk/automacro/ShellService;",
     "Lcom/sunejqk/automacro/IShellService$Stub;",
