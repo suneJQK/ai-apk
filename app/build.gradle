@@ -34,6 +34,7 @@ android {
     productFlavors {
         full {
             dimension "shizuku"
+            // Provider Shizuku chỉ có ở bản này (manifest riêng).
         }
         lite {
             dimension "shizuku"

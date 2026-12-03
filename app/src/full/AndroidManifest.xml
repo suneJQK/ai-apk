@@ -5,8 +5,20 @@
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
     <application>
-        <!-- Shizuku gửi binder tới provider này khi khởi động. Bản build
-             -PnoShizuku không kèm source set này nên không có provider. -->
+        <!-- Shizuku gửi binder tới provider này mỗi khi app khởi động. -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+        <meta-data
+            android:name="moe.shizuku.client.V3_SUPPORT"
+            android:value="true" />
+    </application>
+</manifest>
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"
