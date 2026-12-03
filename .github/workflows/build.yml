@@ -76,6 +76,7 @@ jobs:
             cp app/build/outputs/apk/lite/debug/app-lite-debug.apk dist/AutoMacro-LITE-debug.apk
             echo "--- kiểm tra lớp bắt buộc trong dex ---"
             python3 scripts/verify-dex-references.py dist/AutoMacro-v1.0-debug.apk
+            # Bản lite cố ý không có provider Shizuku nên bỏ qua kiểm tra này.
             python3 scripts/verify-dex-references.py dist/AutoMacro-LITE-debug.apk || true
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -99,7 +100,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          TAG=v1.1.0
+          TAG=v1.1.1
           APK=dist/AutoMacro-v1.0-debug.apk
           if ! gh release view "$TAG" > /dev/null 2>&1; then
             gh release create "$TAG" \
