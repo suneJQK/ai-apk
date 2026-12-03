@@ -50,6 +50,13 @@ public final class ScreenStream {
     /** Bật/tắt chụp liên tục để tiết kiệm pin khi không chạy Auto Roll. */
     private volatile boolean paused;
 
+    /** Lỗi gần nhất khi bật luồng, để hiển thị cho người dùng. */
+    private volatile String lastError = "";
+
+    public String lastError() {
+        return lastError == null ? "" : lastError;
+    }
+
     private ScreenStream() {
     }
 
@@ -97,13 +104,25 @@ public final class ScreenStream {
      */
     public boolean start(Context ctx, int resultCode, Intent data) {
         stop();
-        if (resultCode != Activity.RESULT_OK || data == null) return false;
+        lastError = "";
+        if (resultCode != Activity.RESULT_OK || data == null) {
+            lastError = "Bạn chưa bấm \"Bắt đầu ngay\" trong hộp thoại quyền";
+            return false;
+        }
         try {
             MediaProjectionManager mgr = (MediaProjectionManager)
                     ctx.getSystemService(Context.MEDIA_PROJECTION_SERVICE);
             if (mgr == null) return false;
-            projection = mgr.getMediaProjection(resultCode, data);
-            if (projection == null) return false;
+            try {
+                projection = mgr.getMediaProjection(resultCode, data);
+            } catch (Exception e) {
+                lastError = "Hệ thống từ chối quyền: " + describe(e);
+                return false;
+            }
+            if (projection == null) {
+                lastError = "Hệ thống không cấp MediaProjection (Android 14+ cần service foreground loại mediaProjection)";
+                return false;
+            }
 
             WindowManager wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
             DisplayMetrics metrics = new DisplayMetrics();
@@ -118,6 +137,11 @@ public final class ScreenStream {
             }
             width = metrics.widthPixels;
             height = metrics.heightPixels;
+            if (width <= 0 || height <= 0) {
+                lastError = "Không xác định được kích thước màn hình";
+                stop();
+                return false;
+            }
             density = ctx.getResources().getDisplayMetrics().densityDpi;
 
             thread = new HandlerThread("screen-stream");
@@ -152,9 +176,22 @@ public final class ScreenStream {
             paused = false;
             return true;
         } catch (Exception e) {
+            lastError = describe(e);
             stop();
             return false;
         }
+    }
+
+    private static String describe(Exception e) {
+        String name = e.getClass().getSimpleName();
+        String msg = e.getMessage();
+        if (e instanceof SecurityException) {
+            return "thiếu quyền " + (msg == null ? "" : msg);
+        }
+        if (e instanceof IllegalStateException) {
+            return "trạng thái không hợp lệ: " + (msg == null ? name : msg);
+        }
+        return name + (msg == null ? "" : ": " + msg);
     }
 
     /**

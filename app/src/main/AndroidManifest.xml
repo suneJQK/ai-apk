@@ -77,10 +77,10 @@
         <service
             android:name=".AutoRollService"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="specialUse|mediaProjection">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Tự roll và mua tướng TFT theo lựa chọn của người dùng" />
+                android:value="Tự roll và mua tướng TFT; đọc khung hình màn hình do người dùng cấp quyền" />
         </service>
     </application>
 </manifest>

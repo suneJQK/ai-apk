@@ -654,7 +654,11 @@ public class AutoRollService extends Service {
     private void startForegroundCompat() {
         Notification n = buildNotification();
         if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            // Cần cả mediaProjection: từ Android 14, getMediaProjection() bị chặn
+            // nếu service đang foreground không khai báo loại này (NullPointerException).
+            startForeground(NOTIF_ID, n,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                            | ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
         } else {
             startForeground(NOTIF_ID, n);
         }

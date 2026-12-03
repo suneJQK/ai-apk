@@ -322,10 +322,22 @@ public class AutoRollActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_CAPTURE) {
-            boolean ok = ScreenStream.get(this).start(this, resultCode, data);
-            Toast.makeText(this, ok
-                    ? "Luồng màn hình đã bật — Auto Roll đọc khung hình liên tục"
-                    : "Không bật được luồng màn hình", Toast.LENGTH_LONG).show();
+            ScreenStream stream = ScreenStream.get(this);
+            boolean ok = stream.start(this, resultCode, data);
+            if (ok) {
+                Toast.makeText(this, "Luồng màn hình đã bật — Auto Roll đọc khung hình liên tục",
+                        Toast.LENGTH_LONG).show();
+            } else {
+                String why = stream.lastError();
+                new AlertDialog.Builder(this)
+                        .setTitle("Không bật được luồng màn hình")
+                        .setMessage((why.isEmpty() ? "Không rõ nguyên nhân." : why)
+                                + "\n\nAuto Roll vẫn chạy được bằng ảnh chụp trợ năng "
+                                + "(chậm hơn, ~2–4 ảnh/giây).")
+                        .setPositiveButton("Dùng ảnh chụp", null)
+                        .setNeutralButton("Thử lại", (d, w) -> toggleStream())
+                        .show();
+            }
             return;
         }
         if (requestCode == REQ_SCAN_AREA && resultCode == RESULT_OK && data != null) {
@@ -495,6 +507,20 @@ public class AutoRollActivity extends Activity {
     /** Bật/tắt luồng khung hình MediaProjection. */
     private void toggleStream() {
         ScreenStream stream = ScreenStream.get(this);
+        if (stream.isReady() && stream.frames() == 0) {
+            // Có quyền nhưng chưa nhận được khung nào: thường do secure flag.
+            stream.stop();
+            new AlertDialog.Builder(this)
+                    .setTitle("Luồng không nhận được khung hình")
+                    .setMessage("Đã cấp quyền nhưng không có khung nào. Nguyên nhân thường gặp:\n\n"
+                            + "• App đang mở có bật chống chụp màn hình (FLAG_SECURE).\n"
+                            + "• Một app khác đang giữ MediaProjection.\n"
+                            + "• Android 14+ chặn chia sẻ lại hình ảnh.\n\n"
+                            + "Auto Roll vẫn chạy bằng ảnh chụp trợ năng.")
+                    .setPositiveButton("OK", null)
+                    .show();
+            return;
+        }
         if (stream.isReady()) {
             stream.stop();
             Toast.makeText(this, "Đã tắt luồng màn hình", Toast.LENGTH_SHORT).show();
@@ -584,8 +610,9 @@ public class AutoRollActivity extends Activity {
                 ? "Đọc được gần nhất: (chưa có)"
                 : (via.isEmpty() ? "OCR gần nhất: " : "Đọc trực tiếp: ") + seen;
         if (lỗi != null && !lỗi.isEmpty()) text += "\nLỗi: " + lỗi;
-        String src = ScreenStream.get(this).isReady()
-                ? "Nguồn: luồng màn hình (nhanh)"
+        ScreenStream stream = ScreenStream.get(this);
+        String src = stream.isReady()
+                ? "Nguồn: luồng màn hình (" + stream.frames() + " khung)"
                 : "Nguồn: ảnh chụp trợ năng (~2–4 ảnh/s)";
         lastSeen.setText(src + "\n" + text);
         refreshScanFields();
