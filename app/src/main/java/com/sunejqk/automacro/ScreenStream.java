@@ -53,6 +53,13 @@ public final class ScreenStream {
     /** Lỗi gần nhất khi bật luồng, để hiển thị cho người dùng. */
     private volatile String lastError = "";
 
+    /** Gọi khi luồng bị dừng (người dùng tắt từ thanh trạng thái, khoá màn hình…). */
+    private volatile Runnable onStopped;
+
+    public void setOnStopped(Runnable r) {
+        onStopped = r;
+    }
+
     public String lastError() {
         return lastError == null ? "" : lastError;
     }
@@ -120,7 +127,8 @@ public final class ScreenStream {
                 return false;
             }
             if (projection == null) {
-                lastError = "Hệ thống không cấp MediaProjection (Android 14+ cần service foreground loại mediaProjection)";
+                lastError = "Hệ thống không cấp MediaProjection (mã kết quả "
+                        + resultCode + ")";
                 return false;
             }
 
@@ -156,6 +164,8 @@ public final class ScreenStream {
                 @Override
                 public void onStop() {
                     stop();
+                    Runnable cb = onStopped;
+                    if (cb != null) cb.run();
                 }
             }, handler);
 
