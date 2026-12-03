@@ -138,6 +138,10 @@ public class MacroAccessibilityService extends AccessibilityService {
         return gestureSync(x, y, x, y, durationMs);
     }
 
+    public boolean tapSync(float x, float y) {
+        return gestureSync(x, y, x, y, 90);
+    }
+
     public boolean swipeSync(float x1, float y1, float x2, float y2, long durationMs) {
         return gestureSync(x1, y1, x2, y2, durationMs);
     }
@@ -900,9 +904,19 @@ public class MacroAccessibilityService extends AccessibilityService {
         return lp;
     }
 
+    private static volatile String screenshotError = "";
+
+    /** Mã lỗi chụp màn hình gần nhất, để hiển thị chẩn đoán. */
+    public String lastScreenshotError() {
+        return screenshotError;
+    }
+
     /** Chụp màn hình cho OCR (Android 11+). Trả về null nếu không chụp được. */
     public Bitmap screenshotSync() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            screenshotError = "cần Android 11+";
+            return null;
+        }
         final CountDownLatch latch = new CountDownLatch(1);
         final Bitmap[] out = new Bitmap[1];
         main.post(() -> {
@@ -947,11 +961,28 @@ public class MacroAccessibilityService extends AccessibilityService {
 
                             @Override
                             public void onFailure(int errorCode) {
+                                screenshotError = describe(errorCode);
                                 latch.countDown();
                             }
                         });
             } catch (Exception e) {
+                screenshotError = "lỗi hệ thống: " + e.getClass().getSimpleName();
                 latch.countDown();
+            }
+        }
+
+        static String describe(int code) {
+            switch (code) {
+                case ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT:
+                    return "chụp quá nhanh, thử lại";
+                case ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR:
+                    return "lỗi nội bộ hệ thống";
+                case ERROR_TAKE_SCREENSHOT_NO_ACCESSIBILITY_ACCESS:
+                    return "mất quyền trợ năng";
+                case ERROR_TAKE_SCREENSHOT_INVALID_DISPLAY:
+                    return "display không hợp lệ";
+                default:
+                    return "mã " + code;
             }
         }
     }

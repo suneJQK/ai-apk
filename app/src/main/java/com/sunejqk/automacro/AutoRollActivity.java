@@ -290,8 +290,11 @@ public class AutoRollActivity extends Activity {
                 + " • Roll " + AutoRollService.rolls()
                 + " • Mua " + AutoRollService.bought());
         String seen = AutoRollService.lastSeen();
-        lastSeen.setText(seen == null || seen.isEmpty()
+        String lỗi = AutoRollService.lastError();
+        String text = seen == null || seen.isEmpty()
                 ? "OCR gần nhất: (chưa có)"
-                : "OCR gần nhất: " + seen);
+                : "OCR gần nhất: " + seen;
+        if (lỗi != null && !lỗi.isEmpty()) text += "\nLỗi: " + lỗi;
+        lastSeen.setText(text);
     }
 }
