@@ -401,10 +401,10 @@ public class MacroRunnerService extends Service {
         android.graphics.Point size = svc.screenSize();
         float px = rx * size.x;
         float py = ry * size.y;
-        if (!ShizukuShell.smartTap(px, py, (int) durationMs)) {
-            toast("Không chạm được — kiểm tra trợ năng");
-        }
         usedShizuku = ShizukuShell.isReady();
+        if (!ShizukuShell.smartTap(px, py, (int) durationMs)) {
+            toast("Không chạm được — kiểm tra trợ năng/Shizuku");
+        }
     }
 
     private void swipeAt(float rx1, float ry1, float rx2, float ry2, long durationMs) {

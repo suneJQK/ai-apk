@@ -10,23 +10,29 @@ import android.os.RemoteException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
+import rikka.shizuku.Shizuku;
+
 /**
  * Cầu nối Shizuku: chạy {@link ShellService} trong tiến trình Shizuku để có
  * quyền uid shell (2000).
  *
- * <p>Shizuku dùng reflection để không bắt buộc có thư viện khi người dùng không
- * cài. Mọi chỗ gọi đều có fallback về {@link MacroAccessibilityService} nên app
- * vẫn chạy được khi không có Shizuku.</p>
+ * <p>Nhờ đó app chạm bằng {@code InputManager.injectInputEvent} — 1–3 ms thay vì
+ * 30–60 ms của {@code dispatchGesture}, và không phát ACTION_CANCEL lên cử chỉ
+ * khác đang chạm.</p>
+ *
+ * <p>Không bắt buộc: nếu người dùng không cài/không bật Shizuku, mọi lời gọi
+ * đều trả false và app tự quay lại dùng dịch vụ trợ năng.</p>
  */
 public final class ShizukuShell {
 
     public static final String SHIZUKU_PACKAGE = "moe.shizuku.privileged.api";
+    public static final int REQ_PERMISSION = 2001;
 
     private static volatile IShellService service;
-    private static volatile boolean bound;
-    private static volatile String lastError = "";
     private static volatile boolean connecting;
-    private static final CountDownLatch unused = new CountDownLatch(1);
+    private static volatile String lastError = "";
+    /** Giữ tham chiếu để không bị GC trong lúc bind. */
+    private static ServiceConnection connection;
 
     private ShizukuShell() {
     }
@@ -34,6 +40,8 @@ public final class ShizukuShell {
     public interface Callback {
         void onResult(boolean ok, String message);
     }
+
+    // ------------------------------------------------------------- trạng thái
 
     public static boolean isShizukuInstalled(Context ctx) {
         try {
@@ -49,6 +57,10 @@ public final class ShizukuShell {
         return service != null;
     }
 
+    public static boolean isConnecting() {
+        return connecting;
+    }
+
     public static String lastError() {
         return lastError;
     }
@@ -57,48 +69,41 @@ public final class ShizukuShell {
         return service;
     }
 
-    // ---------------------------------------------------------------- Shizuku
-
-    /** Gọi một hàm tĩnh của Shizuku qua reflection; trả null nếu không có. */
-    private static Object shizuku(String method, Class<?>[] sig, Object... args) {
+    /** Shizuku đã chạy (đang giữ binder) chưa. */
+    public static boolean isServerRunning() {
         try {
-            Class<?> c = Class.forName("rikka.shizuku.Shizuku");
-            java.lang.reflect.Method m = c.getDeclaredMethod(method, sig);
-            return m.invoke(null, args);
+            return Shizuku.pingBinder();
         } catch (Throwable t) {
-            return null;
+            return false;
         }
     }
 
-    public static boolean isApiAvailable() {
-        Object v = shizuku("pingBinder", new Class[0]);
-        return v instanceof Boolean && (Boolean) v;
-    }
-
-    /** Đã được người dùng cấp quyền Shizuku cho app chưa. */
+    /** Người dùng đã cấp quyền Shizuku cho app chưa. */
     public static boolean hasPermission() {
-        Object v = shizuku("checkSelfPermission", new Class[0]);
-        return v instanceof Integer && (Integer) v == PackageManager.PERMISSION_GRANTED;
+        try {
+            return Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
+    /** Mở hộp thoại xin quyền của Shizuku. */
     public static void requestPermission() {
         try {
-            Class<?> c = Class.forName("rikka.shizuku.Shizuku");
-            java.lang.reflect.Method m = c.getDeclaredMethod("requestPermission",
-                    int.class);
-            m.invoke(null, 2001);
-        } catch (Throwable ignored) {
+            Shizuku.requestPermission(REQ_PERMISSION);
+        } catch (Throwable t) {
+            lastError = "Không mở được hộp thoại xin quyền";
         }
     }
 
-    // ------------------------------------------------------------ kết nối
+    // -------------------------------------------------------------- kết nối
 
     /**
-     * Khởi động {@link ShellService} trong tiến trình Shizuku. Kết quả trả về
-     * qua callback trên luồng gọi.
+     * Khởi động {@link ShellService} trong tiến trình Shizuku.
+     * Callback được gọi trên luồng của người gọi.
      */
     public static void connect(Context ctx, Callback cb) {
-        if (isReady()) {
+        if (service != null) {
             if (cb != null) cb.onResult(true, "Đã kết nối");
             return;
         }
@@ -111,7 +116,7 @@ public final class ShizukuShell {
             if (cb != null) cb.onResult(false, lastError);
             return;
         }
-        if (!isApiAvailable()) {
+        if (!isServerRunning()) {
             lastError = "Shizuku chưa chạy — mở Shizuku và bấm Bắt đầu";
             if (cb != null) cb.onResult(false, lastError);
             return;
@@ -122,83 +127,72 @@ public final class ShizukuShell {
             if (cb != null) cb.onResult(false, lastError);
             return;
         }
+
         connecting = true;
-        final Context app = ctx.getApplicationContext();
-        try {
-            Class<?> argsClass = Class.forName("rikka.shizuku.Shizuku$UserServiceArgs");
-            Object builder = argsClass.getDeclaredConstructor(ComponentName.class)
-                    .newInstance(new ComponentName(app.getPackageName(), ShellService.class.getName()));
-            // builder.daemon(false).version(1).processNameSuffix("shell")
-            Class<?> bClass = builder.getClass();
-            builder = invoke(builder, "daemon", new Class[]{boolean.class}, false);
-            builder = invoke(builder, "version", new Class[]{int.class}, 1);
-            builder = invoke(builder, "processNameSuffix", new Class[]{String.class}, "shell");
-            builder = invoke(builder, "debuggable", new Class[]{boolean.class}, false);
-            Object args = bClass.getMethod("build").invoke(builder);
-
-            Class<?> shizukuClass = Class.forName("rikka.shizuku.Shizuku");
-            java.lang.reflect.Method bind = null;
-            for (java.lang.reflect.Method m : shizukuClass.getDeclaredMethods()) {
-                if (!"bindUserService".equals(m.getName())) continue;
-                if (m.getParameterTypes().length == 3) {
-                    bind = m;
-                    break;
-                }
-            }
-            if (bind == null) {
-                connecting = false;
-                lastError = "Shizuku API không hỗ trợ user service";
-                if (cb != null) cb.onResult(false, lastError);
-                return;
-            }
-            final CountDownLatch done = new CountDownLatch(1);
-            final Callback finalCb = cb;
-            ServiceConnection conn = new ServiceConnection() {
-                @Override
-                public void onServiceConnected(ComponentName name, IBinder binder) {
-                    service = IShellService.Stub.asInterface(binder);
-                    bound = true;
-                    connecting = false;
-                    lastError = "";
-                    done.countDown();
-                    if (finalCb != null) finalCb.onResult(true, "Shizuku sẵn sàng");
-                }
-
-                @Override
-                public void onServiceDisconnected(ComponentName name) {
-                    service = null;
-                    bound = false;
-                    connecting = false;
-                }
-            };
-            bind.invoke(null, args, conn, null);
-            new Thread(() -> {
+        final Callback done = cb;
+        final CountDownLatch latch = new CountDownLatch(1);
+        connection = new ServiceConnection() {
+            @Override
+            public void onServiceConnected(ComponentName name, IBinder binder) {
                 try {
-                    if (!done.await(6, TimeUnit.SECONDS)) {
-                        connecting = false;
-                        lastError = "Shizuku không phản hồi (quá 6 giây)";
-                        if (finalCb != null) finalCb.onResult(false, lastError);
-                    }
-                } catch (InterruptedException ignored) {
+                    service = IShellService.Stub.asInterface(binder);
+                    lastError = "";
+                    if (done != null) done.onResult(true, "Shizuku sẵn sàng");
+                } catch (Throwable t) {
+                    lastError = "Không đọc được shell service";
+                    if (done != null) done.onResult(false, lastError);
+                } finally {
+                    connecting = false;
+                    latch.countDown();
                 }
-            }).start();
+            }
+
+            @Override
+            public void onServiceDisconnected(ComponentName name) {
+                service = null;
+                connecting = false;
+                latch.countDown();
+            }
+        };
+        try {
+            Shizuku.UserServiceArgs args = new Shizuku.UserServiceArgs(
+                    new ComponentName(ctx.getPackageName(), ShellService.class.getName()))
+                    .daemon(false)
+                    .processNameSuffix("shell")
+                    .debuggable(false)
+                    .version(1);
+            Shizuku.bindUserService(args, connection);
         } catch (Throwable t) {
             connecting = false;
             lastError = "Không khởi động được shell: " + t.getClass().getSimpleName();
             if (cb != null) cb.onResult(false, lastError);
+            return;
         }
+        // Nếu Shizuku không phản hồi trong 6 giây, báo lỗi rõ ràng.
+        new Thread(() -> {
+            try {
+                if (!latch.await(6, TimeUnit.SECONDS) && connecting) {
+                    connecting = false;
+                    lastError = "Shizuku không phản hồi (quá 6 giây)";
+                    if (done != null) done.onResult(false, lastError);
+                }
+            } catch (InterruptedException ignored) {
+            }
+        }, "shizuku-timeout").start();
     }
 
-    private static Object invoke(Object target, String name, Class<?>[] sig, Object... args)
-            throws Exception {
-        java.lang.reflect.Method m = target.getClass().getDeclaredMethod(name, sig);
-        m.setAccessible(true);
-        return m.invoke(target, args);
+    public static void disconnect() {
+        try {
+            if (connection != null) Shizuku.unbindUserService(connection, true);
+        } catch (Throwable ignored) {
+        }
+        connection = null;
+        service = null;
+        lastError = "";
     }
 
     // ------------------------------------------------------------- thao tác
 
-    /** Chạm: Shizuku trước, không có thì trả false để nơi gọi tự fallback. */
     public static boolean tap(int x, int y, int durationMs) {
         IShellService s = service;
         if (s == null) return false;
@@ -231,27 +225,31 @@ public final class ShizukuShell {
 
     /** Bật dịch vụ trợ năng của chính app mà không cần người dùng bấm tay. */
     public static boolean enableAccessibility(Context ctx) {
-        if (!isReady()) return false;
+        if (service == null) return false;
         String me = ctx.getPackageName() + "/" + MacroAccessibilityService.class.getName();
-        String out = exec("settings put secure enabled_accessibility_services " + me);
+        exec("settings put secure enabled_accessibility_services " + me);
         exec("settings put secure accessibility_enabled 1");
-        return out != null && !out.toLowerCase().contains("error");
+        return true;
     }
 
-    /** Miễn trừ tối ưu pin để service không bị giết. */
+    /** Miễn trừ tối ưu pin để service không bị giết khi đang chạy macro. */
     public static boolean whitelistBattery(Context ctx) {
-        if (!isReady()) return false;
-        exec("cmd deviceidle whitelist +" + ctx.getPackageName());
-        exec("cmd appops set " + ctx.getPackageName() + " RUN_IN_BACKGROUND allow");
+        if (service == null) return false;
+        String pkg = ctx.getPackageName();
+        exec("cmd deviceidle whitelist +" + pkg);
+        exec("cmd appops set " + pkg + " RUN_IN_BACKGROUND allow");
+        exec("cmd appops set " + pkg + " RUN_ANY_IN_BACKGROUND allow");
         return true;
     }
 
     /**
-     * Tap thông minh: dùng Shizuku nếu có (nhanh, không huỷ cử chỉ khác),
-     * không thì trợ năng.
+     * Chạm thông minh: Shizuku trước (nhanh, không huỷ cử chỉ khác),
+     * không được thì trợ năng.
      */
     public static boolean smartTap(float x, float y, int durationMs) {
-        if (service != null && tap(Math.round(x), Math.round(y), durationMs)) return true;
+        if (service != null && tap(Math.round(x), Math.round(y), durationMs)) {
+            return true;
+        }
         MacroAccessibilityService svc = MacroAccessibilityService.get();
         if (svc == null) return false;
         return svc.tapSync(x, y, durationMs);
@@ -265,11 +263,5 @@ public final class ShizukuShell {
         MacroAccessibilityService svc = MacroAccessibilityService.get();
         if (svc == null) return false;
         return svc.swipeSync(x1, y1, x2, y2, ms);
-    }
-
-    /** Giải phóng khi app thoát. */
-    public static void disconnect() {
-        service = null;
-        bound = false;
     }
 }
