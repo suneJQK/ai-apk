@@ -40,6 +40,12 @@ Yêu cầu: JDK 17, Android SDK (compileSdk 35), Gradle 8.11.1 (đã kèm wrappe
 
 > Nhận diện cần **Android 11+** (API chụp màn hình của Accessibility). Máy thấp hơn vẫn dùng macro thường được.
 
+### Xem vùng quét / chẩn đoán
+
+- **👁 Xem vùng quét trên màn hình** (trong Auto Roll) hoặc **👁 Vùng quét Auto Roll** (menu nổi): khoanh khung đỏ + nhãn % lên trên game.
+- **💾 Lưu ảnh vùng quét OCR**: lưu đúng ảnh đã đưa vào OCR vào `Pictures/AutoMacro/`.
+- Chi tiết cơ chế (nhận diện gì, khớp thế nào, mua ra sao): [`docs/AUTO-ROLL-CACH-HOAT-DONG.md`](docs/AUTO-ROLL-CACH-HOAT-DONG.md).
+
 ### Phím trợ năng nổi (AssistiveTouch)
 
 1. Ở màn hình chính bấm **Bật phím trợ năng nổi** (cần đã bật dịch vụ trợ năng).

@@ -1,0 +1,73 @@
+# Auto Roll TFT hoạt động thế nào
+
+Tài liệu này mô tả đúng những gì code đang làm (không phải ý tưởng).
+
+## 1. Dữ liệu nhận diện: chỉ TEXT, không phải hình ảnh tướng
+
+App **không** nhận diện chân dung, icon, màu khung, hay giá vàng. Nó đọc **chữ (text) trên màn hình** bằng ML Kit Text Recognition (model nhúng trong APK, chạy offline, không gửi ảnh đi đâu).
+
+Chuỗi nhận được là danh sách dòng + toạ độ khung chữ. Mỗi dòng được chuẩn hoá:
+
+- chữ thường, bỏ dấu cách, dấu nháy, ký tự đặc biệt (`Kai'Sa` → `kaisa`, `Dr. Mundo` → `drmundo`)
+- bỏ qua dòng < 2 ký tự hoặc > 24 ký tự (loại rác như số tiền, "Mua", "Bán")
+
+Lưu ý: game tiếng Việt hiển thị tên tướng theo bản dịch thì OCR đọc tên tiếng Việt — phải thêm tên đó bằng **＋ Tướng**, app không tự dịch.
+
+## 2. Ảnh đưa vào OCR
+
+1. `takeScreenshot` (API trợ năng Android 11+) chụp toàn màn hình.
+2. Cắt dải theo **vùng quét** cấu hình (mặc định 62%–90% chiều cao), giữ nguyên toàn bộ chiều rộng.
+3. Nếu ảnh rộng < 900 px thì phóng to 2× để chữ nhỏ dễ đọc.
+4. Gửi ảnh đó cho ML Kit, chờ tối đa 8 giây.
+
+Không thấy tướng trong vùng đã cấu hình thì app **tự thử mở rộng**: 62–90% → 55–95% → 45–100% trước khi kết luận "không thấy".
+
+## 3. Trùng khớp với tướng yêu cầu
+
+Với mỗi dòng OCR và mỗi tướng đã tick:
+
+| Trường hợp | Cách so |
+|---|---|
+| Tên ≤ 3 ký tự (`Vi`, `Lux`, `Zoe`) | phải gần như trùng: bằng, hoặc bắt đầu/kết thúc bằng tên và dài hơn không quá 2 ký tự — để `Vi` không khớp `Viego` |
+| Tên ≥ 4 ký tự | bằng, chứa, hoặc **khớp mờ 1 ký tự** (`KaiSa` ~ `Kai'Sa`, `Braun` ~ `Braum`) |
+| Tên rất dài | vẫn dùng "chứa" nên `AurelionSol` khớp `Aurelion Sol` |
+
+Khớp đầu tiên là mua. Toạ độ chạm = **tâm khung chữ** của dòng đó, đã chia lại cho tỉ lệ phóng to ảnh rồi cộng offset vùng cắt → quy về toạ độ màn hình thật.
+
+## 4. Cơ chế tự mua
+
+```
+lặp:
+  chụp → cắt vùng quét → OCR
+  nếu có dòng khớp tướng đã chọn:
+      chạm tâm dòng đó (90 ms)
+      đợi 160 ms, chạm lại lần 2 (một số máy/game bỏ cú chạm đầu)
+      mua++ ; nếu bật "Dừng sau khi mua" → kết thúc
+      nếu không → nghỉ buyDelay rồi quét tiếp
+  nếu không khớp:
+      nếu đã đủ maxRolls → dừng
+      chạm nút Roll tại (refreshX%, refreshY%)
+      rolls++ ; nghỉ refreshDelay
+```
+
+- Mỗi vòng đọc lại danh sách tướng từ bộ nhớ → sửa trong menu nổi có hiệu lực ngay.
+- Chạm không được hệ thống chấp nhận → ghi lỗi "chạm mua bị từ chối".
+- `maxRolls = 0` là roll vô hạn.
+
+## 5. Hiển thị và kiểm tra vùng quét (mới)
+
+- **Trong app Auto Roll**: nút **👁 Xem vùng quét trên màn hình** → khoanh khung đỏ có nhãn `VÙNG OCR 62% – 90%` lên trên game, app tự thu nhỏ xuống nền.
+- **Menu nổi**: mục **👁 Vùng quét Auto Roll** → bật/tắt khung đó ngay khi đang chơi.
+- **💾 Lưu ảnh vùng quét OCR** → lưu đúng ảnh đã đưa vào OCR vào `Pictures/AutoMacro/scan-….png` (Android 10+ dùng MediaStore). Mở ảnh này so với dòng "OCR gần nhất" để biết app đọc đúng chỗ chưa.
+
+## 6. Vì sao có thể vẫn không mua
+
+| Hiện tượng | Nguyên nhân thường gặp | Cách xử lý |
+|---|---|---|
+| "Không khớp — OCR đọc: …" | tên bị đọc sai / tên tiếng Việt | thêm tên đúng như chuỗi OCR bằng **＋ Tướng** |
+| "Không chụp được màn hình (…)" | chụp quá nhanh, mất quyền trợ năng | xem mã lỗi, bật lại trợ năng |
+| "Thấy … nhưng không chạm được" | hệ thống từ chối gesture | kiểm tra quyền trợ năng, tắt bảo vệ chạm của hãng |
+| Chạm đúng thẻ mà không mua | shop cần bấm nút xác nhận riêng | gửi toạ độ nút đó để thêm bước xác nhận |
+| Roll mà shop không đổi | sai toạ độ nút Roll | pick lại toạ độ nút Roll |
+
+Không có OCR nào đúng 100%: chữ nhỏ, hiệu ứng, nền sáng, ngôn ngữ đều ảnh hưởng. Vì vậy màn hình chẩn đoán là phần bắt buộc để chỉnh theo máy.
