@@ -30,4 +30,10 @@ android {
 dependencies {
     // OCR tên tướng trong shop (model Latin đi kèm APK, không cần mạng).
     implementation "com.google.mlkit:text-recognition:16.0.1"
+    // Shizuku: chạy user service với quyền adb shell để chạm bằng
+    // InputManager.injectInputEvent (1–3 ms thay vì 30–60 ms của dispatchGesture).
+    // Các lớp Shizuku được gọi qua reflection nên app vẫn chạy khi người dùng
+    // không cài Shizuku hoặc chọn bản build không kèm provider.
+    compileOnly "dev.rikka.shizuku:api:13.1.5"
+    compileOnly "dev.rikka.shizuku:provider:13.1.5"
 }

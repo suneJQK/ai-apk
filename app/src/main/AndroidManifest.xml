@@ -21,6 +21,10 @@
         </intent>
     </queries>
 
+    <!-- Shizuku: cho phép app bind user service chạy bằng adb shell.
+         Nếu người dùng không cài Shizuku thì mục này vô hại. -->
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+
     <application
         android:allowBackup="true"
         android:icon="@drawable/ic_launcher"
@@ -46,6 +50,11 @@
             android:name=".AutoRollActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".CropActivity"
+            android:exported="false"
+            android:theme="@style/AppTheme" />
 
         <activity
             android:name=".ScanAreaActivity"

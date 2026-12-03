@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Bảng màu: nền tối, điểm nhấn xanh lam + cam. -->
+    <color name="bg">#0E1418</color>
+    <color name="surface">#161E24</color>
+    <color name="surface2">#1F2A32</color>
+    <color name="stroke">#2A3742</color>
+    <color name="text">#E8EDF2</color>
+    <color name="textDim">#93A4B1</color>
+    <color name="accent">#3FA9F5</color>
+    <color name="accentDark">#1E7BC4</color>
+    <color name="ok">#3DDC84</color>
+    <color name="warn">#FFB020</color>
+    <color name="err">#FF5C5C</color>
+
+    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorPrimary">@color/accentDark</item>
+        <item name="android:colorPrimaryDark">@color/bg</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:textColorSecondary">@color/textDim</item>
+    </style>
+
+    <!-- Tiêu đề mục -->
+    <style name="SectionTitle">
+        <item name="android:textSize">12sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/textDim</item>
+        <item name="android:letterSpacing">0.12</item>
+        <item name="android:paddingTop">18dp</item>
+        <item name="android:paddingBottom">6dp</item>
+        <item name="android:paddingLeft">2dp</item>
+    </style>
+
+    <!-- Nút chính -->
+    <style name="PrimaryButton" parent="android:Widget.Material.Button">
+        <item name="android:backgroundTint">@color/accent</item>
+        <item name="android:textColor">#04121C</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+
+    <!-- Nút phụ -->
+    <style name="GhostButton" parent="android:Widget.Material.Button.Borderless">
+        <item name="android:textColor">@color/text</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:minHeight">44dp</item>
+    </style>
+
+    <style name="Card">
+        <item name="android:background">@drawable/bg_card</item>
+        <item name="android:padding">14dp</item>
+    </style>
+
+    <style name="Label">
+        <item name="android:textSize">12sp</item>
+        <item name="android:textColor">@color/textDim</item>
+        <item name="android:paddingBottom">2dp</item>
+    </style>
+
+    <style name="Value">
+        <item name="android:textSize">16sp</item>
+        <item name="android:textColor">@color/text</item>
+    </style>
+</resources>

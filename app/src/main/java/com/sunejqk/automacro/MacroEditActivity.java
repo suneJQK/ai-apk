@@ -30,6 +30,8 @@ public class MacroEditActivity extends Activity {
     private EditText stepDelayInput;
     private EditText loopDelayInput;
     private LinearLayout actionsContainer;
+    private static final int REQ_CROP = 91;
+    private int pendingCropIndex = -1;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -69,6 +71,23 @@ public class MacroEditActivity extends Activity {
     protected void onResume() {
         super.onResume();
         applyPendingPick();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_CROP && resultCode == RESULT_OK && data != null) {
+            String id = data.getStringExtra(CropActivity.EXTRA_RESULT_ID);
+            if (id != null && pendingCropIndex >= 0 && pendingCropIndex < macro.actions.size()) {
+                MacroAction a = macro.actions.get(pendingCropIndex);
+                a.templateId = id;
+                MacroStore.save(this, macro);
+                renderActions();
+                int idx = pendingCropIndex;
+                pendingCropIndex = -1;
+                openActionEditor(idx);
+            }
+        }
     }
 
     @Override
@@ -202,6 +221,14 @@ public class MacroEditActivity extends Activity {
                 return "Về Home";
             case RECENTS:
                 return "Mở đa nhiệm";
+            case TAP_IMAGE:
+                return "Chạm vào ảnh: " + templateName(a);
+            case TAP_IMAGE_IF:
+                return "Chạm ảnh nếu có: " + templateName(a);
+            case WAIT_IMAGE:
+                return "Chờ ảnh: " + templateName(a);
+            case TAP_COLOR:
+                return "Chạm theo màu #" + String.format("%06X", a.color & 0xFFFFFF);
         }
         return a.type.name();
     }
@@ -216,11 +243,26 @@ public class MacroEditActivity extends Activity {
             if (sb.length() > 0) sb.append(" • ");
             sb.append("thời lượng ").append(a.durationMs).append("ms");
         }
+        if (a.usesImage()) {
+            if (sb.length() > 0) sb.append(" • ");
+            sb.append("độ khớp ").append(Math.round(a.threshold * 100)).append("%")
+                    .append(" • chờ ").append(a.waitMs).append("ms");
+            if (a.threshold < 0.7f) sb.append("\n⚠ Ngưỡng thấp, dễ chạm nhầm");
+        }
+        if (a.type == MacroAction.Type.TAP_COLOR) {
+            if (sb.length() > 0) sb.append(" • ");
+            sb.append("dung sai ").append(a.colorTolerance);
+        }
         if (!a.note.isEmpty()) {
             if (sb.length() > 0) sb.append("\n");
             sb.append("Ghi chú: ").append(a.note);
         }
         return sb.toString();
+    }
+
+    private String templateName(MacroAction a) {
+        if (a.templateId == null || a.templateId.isEmpty()) return "(chưa chọn mẫu)";
+        return TemplateStore.label(this, a.templateId);
     }
 
     private Button smallButton(String text) {
@@ -236,12 +278,26 @@ public class MacroEditActivity extends Activity {
 
     private void showAddAction() {
         final String[] labels = {
-                "Mở ứng dụng", "Chạm", "Chạm giữ", "Vuốt", "Chờ", "Back", "Home", "Đa nhiệm"
+                "🔍 Chạm vào ảnh (tự dò vị trí)",
+                "⏳ Chờ ảnh xuất hiện",
+                "🔍 Chạm vào ảnh nếu có (bỏ qua nếu không)",
+                "🎨 Chạm theo màu điểm ảnh",
+                "Chạm theo toạ độ",
+                "Chạm giữ theo toạ độ",
+                "Vuốt",
+                "Chờ",
+                "Mở ứng dụng",
+                "Back", "Home", "Đa nhiệm"
         };
         final MacroAction.Type[] types = {
-                MacroAction.Type.LAUNCH_APP, MacroAction.Type.TAP, MacroAction.Type.LONG_PRESS,
-                MacroAction.Type.SWIPE, MacroAction.Type.WAIT, MacroAction.Type.BACK,
-                MacroAction.Type.HOME, MacroAction.Type.RECENTS
+                MacroAction.Type.TAP_IMAGE,
+                MacroAction.Type.WAIT_IMAGE,
+                MacroAction.Type.TAP_IMAGE_IF,
+                MacroAction.Type.TAP_COLOR,
+                MacroAction.Type.TAP, MacroAction.Type.LONG_PRESS,
+                MacroAction.Type.SWIPE, MacroAction.Type.WAIT,
+                MacroAction.Type.LAUNCH_APP,
+                MacroAction.Type.BACK, MacroAction.Type.HOME, MacroAction.Type.RECENTS
         };
         new AlertDialog.Builder(this)
                 .setTitle("Thêm bước")
@@ -360,6 +416,16 @@ public class MacroEditActivity extends Activity {
                 holder[0] = d;
                 return;
             }
+            case TAP_IMAGE:
+            case TAP_IMAGE_IF:
+            case WAIT_IMAGE: {
+                imageStepEditor(a, box, index);
+                return;
+            }
+            case TAP_COLOR: {
+                colorStepEditor(a, box, index);
+                return;
+            }
             case WAIT: {
                 fields[0] = addField(box, "Thời gian chờ (ms)", String.valueOf(a.durationMs), true);
                 note = addField(box, "Ghi chú", a.note, false);
@@ -373,6 +439,144 @@ public class MacroEditActivity extends Activity {
                 note = addField(box, "Ghi chú", a.note, false);
                 buildActionDialog(a, box, index, () -> a.note = note.getText().toString());
             }
+        }
+    }
+
+    /** Cấu hình bước nhận diện ảnh: chọn mẫu / cắt mẫu ngay trong dialog. */
+    private void imageStepEditor(MacroAction a, LinearLayout box, int index) {
+        TextView current = new TextView(this);
+        current.setTextSize(13);
+        current.setPadding(0, 0, 0, dp(6));
+        box.addView(current);
+        Runnable showCurrent = () -> current.setText(
+                "Ảnh mẫu: " + templateName(a)
+                        + (a.templateId.isEmpty() ? "" : "\n(độ khớp "
+                        + Math.round(a.threshold * 100) + "%, chờ tối đa " + a.waitMs + "ms)"));
+        showCurrent.run();
+
+        Button pickExisting = new Button(this);
+        pickExisting.setText("Chọn mẫu có sẵn");
+        box.addView(pickExisting);
+
+        Button cropNew = new Button(this);
+        cropNew.setText("✂ Cắt ảnh mẫu mới");
+        box.addView(cropNew);
+
+        final EditText threshold = addField(box, "Độ khớp yêu cầu (%, 70–99 — cao hơn = chặt hơn)",
+                String.valueOf(Math.round(a.threshold * 100)), true);
+        final EditText wait = addField(box, "Chờ tối đa bao lâu (ms)",
+                String.valueOf(a.waitMs), true);
+        final EditText stride = addField(box, "Tốc độ quét (1 chính xác – 4 nhanh)",
+                String.valueOf(a.stride), true);
+        if (a.type != MacroAction.Type.WAIT_IMAGE) {
+            addField(box, "Chạm lệch X (% kích thước mẫu, 0 = giữa)",
+                    String.valueOf(Math.round(a.offsetX * 100)), true);
+            addField(box, "Chạm lệch Y (% kích thước mẫu)",
+                    String.valueOf(Math.round(a.offsetY * 100)), true);
+        }
+        final EditText note = addField(box, "Ghi chú", a.note, false);
+
+        final AlertDialog[] holder = new AlertDialog[1];
+        pickExisting.setOnClickListener(v -> {
+            saveImageFields(a, threshold, wait, stride, note);
+            if (holder[0] != null) holder[0].dismiss();
+            chooseTemplate(a, index);
+        });
+        cropNew.setOnClickListener(v -> {
+            saveImageFields(a, threshold, wait, stride, note);
+            if (holder[0] != null) holder[0].dismiss();
+            pendingCropIndex = index;
+            startActivityForResult(new Intent(this, CropActivity.class), REQ_CROP);
+        });
+
+        holder[0] = buildActionDialog(a, box, index,
+                () -> saveImageFields(a, threshold, wait, stride, note));
+    }
+
+    private void saveImageFields(MacroAction a, EditText threshold, EditText wait,
+                                 EditText stride, EditText note) {
+        a.threshold = parsePct(threshold, a.threshold);
+        if (a.threshold < 0.3f) a.threshold = 0.3f;
+        a.waitMs = parseDuration(wait, a.waitMs);
+        try {
+            a.stride = Math.max(1, Math.min(6,
+                    Integer.parseInt(stride.getText().toString().trim())));
+        } catch (Exception ignored) {
+        }
+        a.note = note.getText().toString();
+    }
+
+    /** Chọn một ảnh mẫu đã lưu. */
+    private void chooseTemplate(MacroAction a, int index) {
+        List<String> ids = TemplateStore.list(this);
+        if (ids.isEmpty()) {
+            Toast.makeText(this, "Chưa có mẫu — hãy cắt ảnh mẫu trước", Toast.LENGTH_SHORT).show();
+            pendingCropIndex = index;
+            startActivityForResult(new Intent(this, CropActivity.class), REQ_CROP);
+            return;
+        }
+        String[] labels = new String[ids.size()];
+        for (int i = 0; i < ids.size(); i++) labels[i] = TemplateStore.label(this, ids.get(i));
+        new AlertDialog.Builder(this)
+                .setTitle("Chọn ảnh mẫu")
+                .setItems(labels, (d, which) -> {
+                    a.templateId = ids.get(which);
+                    renderActions();
+                    openActionEditor(index);
+                })
+                .setNeutralButton("＋ Cắt mẫu mới", (d, w) -> {
+                    pendingCropIndex = index;
+                    startActivityForResult(new Intent(this, CropActivity.class), REQ_CROP);
+                })
+                .setNegativeButton("Huỷ", null)
+                .show();
+    }
+
+    /** Cấu hình bước chạm theo màu điểm ảnh. */
+    private void colorStepEditor(MacroAction a, LinearLayout box, int index) {
+        TextView hint = new TextView(this);
+        hint.setTextSize(12);
+        hint.setText("Tìm một điểm ảnh có đúng màu này trong vùng chỉ định rồi chạm vào đó. "
+                + "Dùng khi cần bấm vào thứ đổi vị trí nhưng màu cố định.");
+        hint.setPadding(0, 0, 0, dp(8));
+        box.addView(hint);
+
+        final EditText hex = addField(box, "Màu cần tìm (#RRGGBB)",
+                String.format("#%06X", a.color & 0xFFFFFF), false);
+        final EditText tol = addField(box, "Dung sai màu (0–255, cao = dễ khớp)",
+                String.valueOf(a.colorTolerance), true);
+        final EditText wait = addField(box, "Chờ tối đa (ms)", String.valueOf(a.waitMs), true);
+        final EditText[] region = new EditText[4];
+        region[0] = addField(box, "Vùng dò: X trái (%)",
+                String.valueOf(MacroAction.pct(a.regionLeft)), true);
+        region[1] = addField(box, "Vùng dò: Y trên (%)",
+                String.valueOf(MacroAction.pct(a.regionTop)), true);
+        region[2] = addField(box, "Vùng dò: X phải (%)",
+                String.valueOf(MacroAction.pct(a.regionRight)), true);
+        region[3] = addField(box, "Vùng dò: Y dưới (%)",
+                String.valueOf(MacroAction.pct(a.regionBottom)), true);
+        final EditText note = addField(box, "Ghi chú", a.note, false);
+
+        buildActionDialog(a, box, index, () -> {
+            a.color = parseColor(hex.getText().toString(), a.color);
+            a.colorTolerance = (int) Math.max(0, Math.min(255,
+                    parseDuration(tol, a.colorTolerance)));
+            a.waitMs = parseDuration(wait, a.waitMs);
+            a.regionLeft = parsePct(region[0], a.regionLeft);
+            a.regionTop = parsePct(region[1], a.regionTop);
+            a.regionRight = parsePct(region[2], a.regionRight);
+            a.regionBottom = parsePct(region[3], a.regionBottom);
+            a.note = note.getText().toString();
+        });
+    }
+
+    private static int parseColor(String s, int fallback) {
+        try {
+            String t = s.trim();
+            if (!t.startsWith("#")) t = "#" + t;
+            return (int) (0xFF000000L | (Long.parseLong(t.substring(1), 16) & 0xFFFFFFL));
+        } catch (Exception e) {
+            return fallback;
         }
     }
 

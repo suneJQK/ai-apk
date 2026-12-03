@@ -16,6 +16,8 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.widget.Toast;
 
+import android.graphics.Bitmap;
+
 import java.util.List;
 
 /** Chạy macro trên luồng nền; bảng nổi và notification đều điều khiển được. */
@@ -37,6 +39,7 @@ public class MacroRunnerService extends Service {
     private Macro macro;
     private PowerManager.WakeLock wakeLock;
     private String status = "Sẵn sàng";
+    private boolean usedShizuku;
 
     public static boolean isRunning() {
         return running;
@@ -221,21 +224,10 @@ public class MacroRunnerService extends Service {
                 break;
             case TAP:
             case LONG_PRESS:
-                if (svc == null) {
-                    toast("Mất kết nối trợ năng");
-                    return;
-                }
-                android.graphics.Point size = svc.screenSize();
-                svc.tapSync(a.x * size.x, a.y * size.y, Math.max(1, a.durationMs));
+                tapAt(a, a.x, a.y, Math.max(1, a.durationMs));
                 break;
             case SWIPE:
-                if (svc == null) {
-                    toast("Mất kết nối trợ năng");
-                    return;
-                }
-                android.graphics.Point s2 = svc.screenSize();
-                svc.swipeSync(a.x * s2.x, a.y * s2.y, a.x2 * s2.x, a.y2 * s2.y,
-                        Math.max(1, a.durationMs));
+                swipeAt(a.x, a.y, a.x2, a.y2, Math.max(1, a.durationMs));
                 break;
             case WAIT:
                 sleep(a.durationMs);
@@ -249,7 +241,181 @@ public class MacroRunnerService extends Service {
             case RECENTS:
                 if (svc != null) svc.globalSync(AccessibilityService.GLOBAL_ACTION_RECENTS);
                 break;
+            case TAP_IMAGE:
+            case TAP_IMAGE_IF:
+            case WAIT_IMAGE:
+                runImageStep(a);
+                break;
+            case TAP_COLOR:
+                runColorStep(a);
+                break;
         }
+    }
+
+    /** Đọc màn hình: luồng MediaProjection trước, ảnh chụp trợ năng sau. */
+    private Bitmap grabScreen(MacroAccessibilityService svc) {
+        ScreenStream stream = ScreenStream.get(this);
+        if (stream.isReady()) {
+            Bitmap b = stream.grab(0f, 0f, 1f, 1f);
+            if (b != null) return b;
+        }
+        return svc != null ? svc.screenshotSync() : null;
+    }
+
+    /**
+     * Dò ảnh mẫu trên màn hình, lặp tới khi thấy hoặc hết thời gian chờ.
+     * Trả về điểm khớp (toạ độ màn hình thật) hoặc null.
+     */
+    private ImageMatch.Hit waitForTemplate(MacroAction a) {
+        Bitmap tpl = TemplateStore.load(this, a.templateId);
+        if (tpl == null) {
+            toast("Chưa chọn ảnh mẫu cho bước này");
+            return null;
+        }
+        long deadline = System.currentTimeMillis() + Math.max(0, a.waitMs);
+        ImageMatch.Hit last = null;
+        try {
+            while (!stopRequested) {
+                waitWhilePaused();
+                MacroAccessibilityService svc = MacroAccessibilityService.get();
+                Bitmap screen = grabScreen(svc);
+                if (screen == null) {
+                    if (!sleep(150)) return null;
+                    continue;
+                }
+                ImageMatch.Hit hit = ImageMatch.find(screen, tpl,
+                        a.threshold <= 0f ? ImageMatch.DEFAULT_THRESHOLD : a.threshold,
+                        Math.max(1, a.stride), false);
+                int w = screen.getWidth();
+                int h = screen.getHeight();
+                screen.recycle();
+                if (hit != null) {
+                    // Quy đổi tâm mẫu sang tỉ lệ màn hình, kèm lệch tuỳ chọn.
+                    float nx = (hit.x + a.offsetX * hit.width) / (float) w;
+                    float ny = (hit.y + a.offsetY * hit.height) / (float) h;
+                    last = new ImageMatch.Hit(Math.round(nx * w), Math.round(ny * h),
+                            hit.left, hit.top, hit.width, hit.height, hit.score);
+                    return last;
+                }
+                if (System.currentTimeMillis() >= deadline) return null;
+                if (!sleep(120)) return null;
+            }
+        } finally {
+            tpl.recycle();
+        }
+        return last;
+    }
+
+    private void runImageStep(MacroAction a) {
+        MacroAccessibilityService svc = MacroAccessibilityService.get();
+        if (svc == null) {
+            toast("Mất kết nối trợ năng");
+            return;
+        }
+        status = "Đang tìm ảnh mẫu…";
+        updateControllerAndNotification();
+        ImageMatch.Hit hit = waitForTemplate(a);
+        if (hit == null) {
+            if (stopRequested) return;
+            if (a.type == MacroAction.Type.TAP_IMAGE_IF) {
+                status = "Không thấy ảnh — bỏ qua bước";
+                updateControllerAndNotification();
+            } else {
+                toast("Không tìm thấy ảnh mẫu sau " + a.waitMs + "ms");
+            }
+            return;
+        }
+        if (a.type == MacroAction.Type.WAIT_IMAGE) {
+            status = "Đã thấy ảnh mẫu";
+            updateControllerAndNotification();
+            return;
+        }
+        android.graphics.Point size = svc.screenSize();
+        tapAt(a, hit.x / (float) size.x, hit.y / (float) size.y, Math.max(1, a.durationMs));
+    }
+
+    /** Dò điểm ảnh có màu gần đúng trong vùng chỉ định rồi chạm vào đó. */
+    private void runColorStep(MacroAction a) {
+        MacroAccessibilityService svc = MacroAccessibilityService.get();
+        if (svc == null) {
+            toast("Mất kết nối trợ năng");
+            return;
+        }
+        long deadline = System.currentTimeMillis() + Math.max(0, a.waitMs);
+        while (!stopRequested) {
+            waitWhilePaused();
+            Bitmap screen = grabScreen(svc);
+            if (screen == null) {
+                if (!sleep(150)) return;
+                continue;
+            }
+            int w = screen.getWidth();
+            int h = screen.getHeight();
+            int l = Math.round(w * Math.min(a.regionLeft, a.regionRight));
+            int r = Math.round(w * Math.max(a.regionLeft, a.regionRight));
+            int t = Math.round(h * Math.min(a.regionTop, a.regionBottom));
+            int b = Math.round(h * Math.max(a.regionTop, a.regionBottom));
+            int target = a.color;
+            int tol = Math.max(1, a.colorTolerance);
+            int foundX = -1;
+            int foundY = -1;
+            int[] px = new int[Math.max(1, r - l)];
+            outer:
+            for (int y = t; y < b; y += 3) {
+                screen.getPixels(px, 0, r - l, l, y, Math.max(1, r - l), 1);
+                for (int i = 0; i < r - l; i += 3) {
+                    int p = px[i];
+                    if (Math.abs((p >> 16 & 0xFF) - (target >> 16 & 0xFF)) <= tol
+                            && Math.abs((p >> 8 & 0xFF) - (target >> 8 & 0xFF)) <= tol
+                            && Math.abs((p & 0xFF) - (target & 0xFF)) <= tol) {
+                        foundX = l + i;
+                        foundY = y;
+                        break outer;
+                    }
+                }
+            }
+            screen.recycle();
+            if (foundX >= 0) {
+                android.graphics.Point size = svc.screenSize();
+                tapAt(a, foundX / (float) size.x, foundY / (float) size.y,
+                        Math.max(1, a.durationMs));
+                return;
+            }
+            if (System.currentTimeMillis() >= deadline) {
+                toast("Không thấy màu cần tìm");
+                return;
+            }
+            if (!sleep(120)) return;
+        }
+    }
+
+    /**
+     * Chạm: ưu tiên Shizuku (1–3 ms, không huỷ cử chỉ khác), sau đó trợ năng.
+     */
+    private void tapAt(MacroAction a, float rx, float ry, long durationMs) {
+        MacroAccessibilityService svc = MacroAccessibilityService.get();
+        if (svc == null) {
+            toast("Mất kết nối trợ năng");
+            return;
+        }
+        android.graphics.Point size = svc.screenSize();
+        float px = rx * size.x;
+        float py = ry * size.y;
+        if (!ShizukuShell.smartTap(px, py, (int) durationMs)) {
+            toast("Không chạm được — kiểm tra trợ năng");
+        }
+        usedShizuku = ShizukuShell.isReady();
+    }
+
+    private void swipeAt(float rx1, float ry1, float rx2, float ry2, long durationMs) {
+        MacroAccessibilityService svc = MacroAccessibilityService.get();
+        if (svc == null) {
+            toast("Mất kết nối trợ năng");
+            return;
+        }
+        android.graphics.Point size = svc.screenSize();
+        ShizukuShell.smartSwipe(rx1 * size.x, ry1 * size.y,
+                rx2 * size.x, ry2 * size.y, durationMs);
     }
 
     private String shortName(MacroAction a) {
@@ -270,6 +436,14 @@ public class MacroRunnerService extends Service {
                 return "Home";
             case RECENTS:
                 return "Đa nhiệm";
+            case TAP_IMAGE:
+                return "Chạm ảnh: " + TemplateStore.label(this, a.templateId);
+            case TAP_IMAGE_IF:
+                return "Chạm ảnh nếu có: " + TemplateStore.label(this, a.templateId);
+            case WAIT_IMAGE:
+                return "Chờ ảnh: " + TemplateStore.label(this, a.templateId);
+            case TAP_COLOR:
+                return "Chạm màu #" + String.format("%06X", a.color & 0xFFFFFF);
         }
         return a.type.name();
     }

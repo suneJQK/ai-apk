@@ -91,6 +91,28 @@ public class Macro {
         return m;
     }
 
+    /** Mẫu minh hoạ bước nhận diện ảnh: chờ ảnh rồi chạm vào đúng chỗ tìm thấy. */
+    public static Macro imageTemplate() {
+        Macro m = new Macro();
+        m.name = "Nhận diện ảnh (mẫu)";
+        m.loopCount = 1;
+        m.loopDelayMs = 500;
+        m.stepDelayMs = 300;
+
+        MacroAction wait = new MacroAction(MacroAction.Type.WAIT_IMAGE);
+        wait.waitMs = 10000;
+        wait.threshold = 0.86f;
+        wait.note = "Chọn ảnh mẫu của nút cần chờ xuất hiện (ví dụ nút Sẵn sàng)";
+        m.actions.add(wait);
+
+        MacroAction tap = new MacroAction(MacroAction.Type.TAP_IMAGE);
+        tap.waitMs = 3000;
+        tap.threshold = 0.86f;
+        tap.note = "Chọn ảnh mẫu của nút cần bấm";
+        m.actions.add(tap);
+        return m;
+    }
+
     /** Mẫu vòng shop: quét 5 ô tướng rồi bấm refresh. Toạ độ là ước lượng, cần chỉnh. */
     public static Macro tftShopTemplate() {
         Macro m = new Macro();
