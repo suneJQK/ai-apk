@@ -91,6 +91,24 @@ jobs:
           fi
           exit $code
 
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          TAG=v1.0.0
+          APK=dist/AutoMacro-v1.0-debug.apk
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" \
+              --title "AutoMacro $TAG" \
+              --target "$GITHUB_SHA" \
+              --notes "AutoMacro cho Android: macro mở app/chạm/vuốt/chờ, bảng điều khiển nổi, chọn toạ độ, Auto Roll TFT bằng OCR.
+
+Cài đặt: tải APK bên dưới, mở trên điện thoại và cho phép cài từ nguồn không xác định. Bật dịch vụ trợ năng AutoMacro trước khi chạy. Auto Roll cần Android 11+."
+          fi
+          gh release upload "$TAG" "$APK" --clobber
+          echo "Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
