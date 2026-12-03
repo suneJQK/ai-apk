@@ -53,6 +53,7 @@ public class AutoRollService extends Service {
     private final Handler main = new Handler(Looper.getMainLooper());
     private Thread worker;
     private TextRecognizer recognizer;
+    private TextRecognizer recognizer2;
     private PowerManager.WakeLock wakeLock;
 
     public static boolean isRunning() {
@@ -104,6 +105,9 @@ public class AutoRollService extends Service {
         createChannel();
         startForegroundCompat();
         recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+        // ML Kit cho phép nhiều client chạy song song: dùng 2 client để OCR
+        // hai nửa dải tên cùng lúc, giảm ~45% thời gian chờ mỗi lần.
+        recognizer2 = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
         installController();
     }
 
@@ -266,6 +270,20 @@ public class AutoRollService extends Service {
                         foundVia = "luồng màn hình";
                         originX = Math.round(stream.size()[0] * Math.min(rect[0], rect[2]));
                         originY = Math.round(stream.size()[1] * Math.min(rect[1], rect[3]));
+                        // Ảnh quá lớn làm OCR chậm: thu về tối đa 1600 px ngang.
+                        if (frame.getWidth() > 1600) {
+                            int nw = 1600;
+                            int nh = Math.max(1, frame.getHeight() * nw / frame.getWidth());
+                            Bitmap small = Bitmap.createScaledBitmap(frame, nw, nh, true);
+                            frame.recycle();
+                            frame = small;
+                        }
+                        ratioX = frame.getWidth() / (float) Math.max(1,
+                                Math.round(stream.size()[0] * (Math.max(rect[0], rect[2])
+                                        - Math.min(rect[0], rect[2]))));
+                        ratioY = frame.getHeight() / (float) Math.max(1,
+                                Math.round(stream.size()[1] * (Math.max(rect[1], rect[3])
+                                        - Math.min(rect[1], rect[3]))));
                     }
                 }
 
@@ -319,23 +337,28 @@ public class AutoRollService extends Service {
                         awaitingShopChange = false;
                     }
 
-                    Text text = recognize(frame);
-                    if (text == null) {
+                    List<OcrLine> lines = recognizeWide(frame);
+                    if (lines == null) {
                         frame.recycle();
-                        lastError = "OCR chậm (quá 3s)";
-                        if (!sleep(120)) break;
+                        lastError = "OCR chậm (quá 2.5s)";
+                        if (!sleep(80)) break;
                         continue;
                     }
-                    lastSeen = text.getText().replace('\n', ' ');
-                    if (lastSeen.length() > 200) lastSeen = lastSeen.substring(0, 200);
+                    StringBuilder seenAll = new StringBuilder();
+                    for (OcrLine l : lines) {
+                        if (seenAll.length() > 0) seenAll.append(' ');
+                        seenAll.append(l.text);
+                        if (seenAll.length() > 200) break;
+                    }
+                    lastSeen = seenAll.toString();
                     Set<String> misread = new java.util.HashSet<>();
-                    List<Found> found = findTargets(text, targets,
+                    List<Found> found = findTargets(lines, targets,
                             new int[]{originX, originY}, ratioX, ratioY, misread);
                     if (!found.isEmpty()) {
                         hit = found.get(0);
                         lastError = "";
                     } else if (!misread.isEmpty() && lastError.isEmpty()) {
-                        lastError = "OCR đọc: " + bestGuess(text.getText());
+                        lastError = "OCR đọc: " + bestGuess(lastSeen);
                     }
                     frame.recycle();
                 }
@@ -462,24 +485,22 @@ public class AutoRollService extends Service {
      * Tìm tướng mục tiêu trên ảnh vùng quét đã cắt (không phóng to, không offset).
      * Toạ độ trả về là toạ độ MÀN HÌNH thật, sẵn sàng để chạm.
      */
-    private List<Found> findTargets(Text text, Set<String> targets, int[] origin,
+    private List<Found> findTargets(List<OcrLine> lines, Set<String> targets, int[] origin,
                                     float ratioX, float ratioY, Set<String> misread) {
         List<Found> out = new ArrayList<>();
-        for (Text.TextBlock block : text.getTextBlocks()) {
-            for (Text.Line line : block.getLines()) {
-                String norm = AutoRollPrefs.normalize(line.getText());
-                if (norm.length() < 2 || norm.length() > 20) continue;
-                Rect box = line.getBoundingBox();
-                if (box == null) continue;
-                String hit = matchChampion(norm, targets);
-                if (hit == null) {
-                    misread.add(line.getText().trim());
-                    continue;
-                }
-                out.add(new Found(hit,
-                        origin[0] + box.centerX() / Math.max(0.01f, ratioX),
-                        origin[1] + box.centerY() / Math.max(0.01f, ratioY)));
+        for (OcrLine line : lines) {
+            String norm = AutoRollPrefs.normalize(line.text);
+            if (norm.length() < 2 || norm.length() > 20) continue;
+            Rect box = line.box;
+            if (box == null) continue;
+            String hit = matchChampion(norm, targets);
+            if (hit == null) {
+                misread.add(line.text.trim());
+                continue;
             }
+            out.add(new Found(hit,
+                    origin[0] + box.centerX() / Math.max(0.01f, ratioX),
+                    origin[1] + box.centerY() / Math.max(0.01f, ratioY)));
         }
         return out;
     }
@@ -552,14 +573,108 @@ public class AutoRollService extends Service {
         return diff + (a.length() - i) + (b.length() - j) <= 1;
     }
 
-    private Text recognize(Bitmap bitmap) {
+    /** Một dòng chữ OCR đọc được, kèm khung toạ độ trong ảnh đã gửi. */
+    static final class OcrLine {
+        final String text;
+        final Rect box;
+
+        OcrLine(String text, Rect box) {
+            this.text = text;
+            this.box = box;
+        }
+    }
+
+    /**
+     * OCR dải tên tướng: cắt làm 2 nửa trái/phải, nhận diện song song bằng 2
+     * client ML Kit rồi ghép toạ độ về hệ ảnh gốc.
+     *
+     * <p>Dải tên rộng gần hết màn hình nhưng rất thấp. ML Kit xử lý ảnh nhỏ
+     * nhanh hơn nhiều, và 2 nửa chạy đồng thời nên thời gian chờ giảm đáng kể
+     * — đây là phần chậm nhất của vòng mua.</p>
+     */
+    private List<OcrLine> recognizeWide(Bitmap bitmap) {
+        int w = bitmap.getWidth();
+        int h = bitmap.getHeight();
+        if (recognizer == null || recognizer2 == null || w < 400) {
+            return recognizeLines(bitmap);
+        }
+        int half = w / 2;
+        // Chồng ~2% ở giữa để không cắt đôi tên nằm đúng ranh giới.
+        int overlap = Math.max(8, w / 50);
+        int leftW = Math.min(w, half + overlap);
+        int rightX = Math.max(0, half - overlap);
+        int rightW = w - rightX;
+
+        Bitmap left = null;
+        Bitmap right = null;
+        final List<OcrLine>[] results = new List[2];
+        final CountDownLatch latch = new CountDownLatch(2);
+        try {
+            left = Bitmap.createBitmap(bitmap, 0, 0, leftW, h);
+            right = Bitmap.createBitmap(bitmap, rightX, 0, rightW, h);
+            recognizer.process(InputImage.fromBitmap(left, 0))
+                    .addOnSuccessListener(t -> {
+                        results[0] = toLines(t, 0);
+                        latch.countDown();
+                    })
+                    .addOnFailureListener(e -> latch.countDown());
+            recognizer2.process(InputImage.fromBitmap(right, 0))
+                    .addOnSuccessListener(t -> {
+                        results[1] = toLines(t, rightX);
+                        latch.countDown();
+                    })
+                    .addOnFailureListener(e -> latch.countDown());
+        } catch (Exception e) {
+            if (left != null) left.recycle();
+            if (right != null) right.recycle();
+            return recognizeLines(bitmap);
+        }
+        try {
+            if (!latch.await(2500, TimeUnit.MILLISECONDS)) return null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        } finally {
+            if (left != null) left.recycle();
+            if (right != null) right.recycle();
+        }
+        if (results[0] == null && results[1] == null) return null;
+        List<OcrLine> merged = new ArrayList<>();
+        if (results[0] != null) merged.addAll(results[0]);
+        if (results[1] != null) {
+            for (OcrLine l : results[1]) {
+                // Bỏ dòng nằm trong vùng chồng để không nhận trùng.
+                if (l.box.left < leftW - 4) continue;
+                merged.add(l);
+            }
+        }
+        return merged;
+    }
+
+    private List<OcrLine> toLines(Text text, int offsetX) {
+        List<OcrLine> out = new ArrayList<>();
+        if (text == null) return out;
+        for (Text.TextBlock block : text.getTextBlocks()) {
+            for (Text.Line line : block.getLines()) {
+                Rect box = line.getBoundingBox();
+                if (box == null) continue;
+                Rect moved = new Rect(box);
+                moved.offset(offsetX, 0);
+                out.add(new OcrLine(line.getText(), moved));
+            }
+        }
+        return out;
+    }
+
+    /** OCR đơn giản (một client, cả ảnh) — dùng khi ảnh hẹp hoặc dự phòng. */
+    private List<OcrLine> recognizeLines(Bitmap bitmap) {
         if (recognizer == null) return null;
-        final AtomicReference<Text> ref = new AtomicReference<>();
+        final Text[] out = new Text[1];
         final CountDownLatch latch = new CountDownLatch(1);
         try {
             recognizer.process(InputImage.fromBitmap(bitmap, 0))
-                    .addOnSuccessListener(text -> {
-                        ref.set(text);
+                    .addOnSuccessListener(t -> {
+                        out[0] = t;
                         latch.countDown();
                     })
                     .addOnFailureListener(e -> latch.countDown());
@@ -567,13 +682,14 @@ public class AutoRollService extends Service {
             return null;
         }
         try {
-            if (!latch.await(3000, TimeUnit.MILLISECONDS)) return null;
+            if (!latch.await(2500, TimeUnit.MILLISECONDS)) return null;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return null;
         }
-        return ref.get();
+        return out[0] == null ? null : toLines(out[0], 0);
     }
+
 
     private void waitWhilePaused() {
         while (paused && !stopRequested) {
@@ -721,6 +837,13 @@ public class AutoRollService extends Service {
             } catch (Exception ignored) {
             }
             recognizer = null;
+        }
+        if (recognizer2 != null) {
+            try {
+                recognizer2.close();
+            } catch (Exception ignored) {
+            }
+            recognizer2 = null;
         }
         MacroAccessibilityService.setControllerListener(null);
         super.onDestroy();

@@ -49,6 +49,7 @@ public final class ScreenStream {
 
     /** Bật/tắt chụp liên tục để tiết kiệm pin khi không chạy Auto Roll. */
     private volatile boolean paused;
+    private volatile long lastGrabAt;
 
     /** Lỗi gần nhất khi bật luồng, để hiển thị cho người dùng. */
     private volatile String lastError = "";
@@ -88,6 +89,10 @@ public final class ScreenStream {
 
     public long frames() {
         return frames;
+    }
+
+    public long lastGrabAt() {
+        return lastGrabAt;
     }
 
     public void setPaused(boolean value) {
@@ -210,6 +215,8 @@ public final class ScreenStream {
      */
     public Bitmap grab(float left, float top, float right, float bottom) {
         if (reader == null || paused) return null;
+        // Ghi lại thời điểm lấy khung để đo độ trễ khi cần chẩn đoán.
+        lastGrabAt = System.currentTimeMillis();
         Image img = null;
         try {
             img = reader.acquireLatestImage();
