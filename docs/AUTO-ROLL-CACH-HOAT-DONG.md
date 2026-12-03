@@ -61,7 +61,25 @@ Vùng lưu theo tỉ lệ % màn hình nên đổi độ phân giải không l�
 - Sau khi bấm roll/mua, app **không ngủ cố định** mà chụp lại liên tục cho tới khi khung hình đổi → mua ngay ở khung đầu tiên có tướng.
 - Không còn thử 3 vùng quét mở rộng; chỉ OCR đúng vùng đã kéo chọn.
 - OCR timeout 3 giây, ảnh chỉ phóng to khi rộng dưới 720 px.
-- Mặc định mới: nghỉ roll **250 ms**, nghỉ sau mua **180 ms** (chỉnh được trong app; `0` = nhanh nhất).
+- Mặc định mới: nghỉ roll **180 ms**, nghỉ sau mua **90 ms** (chỉnh được trong app; `0` = nhanh nhất).
+- **OCR song song 2 nửa**: dải tên rộng gần hết màn hình nhưng thấp, nên app cắt đôi
+  trái/phải (chồng 2% ở giữa) và chạy 2 client ML Kit đồng thời, ghép lại toạ độ. Đây
+  là phần chậm nhất của vòng mua nên giảm được khoảng 40–50% thời gian chờ.
+- **Ảnh lớn được thu về 1600 px ngang** trước khi OCR (ML Kit xử lý ảnh nhỏ nhanh hơn
+  nhiều; ảnh quá lớn chỉ làm chậm chứ không tăng độ chính xác).
+- **Không phóng to vô ích**: chỉ phóng to khi vùng quét thấp dưới 150 px.
+
+### Đường đi tối ưu của một lần "thấy tướng → mua"
+
+```
+khung mới (MediaProjection, ~16–40 ms)
+  → cắt đúng dải tên
+  → OCR song song 2 nửa (~70–150 ms trên máy tầm trung)
+  → khớp tên (≈0 ms)
+  → dispatchGesture chạm thẻ (~30–60 ms)
+```
+Tức khoảng **0.12–0.25 s** từ lúc game vẽ xong tới lúc thẻ được chạm, thay vì 0.5–1.2 s
+như bản chỉ dùng `takeScreenshot` + OCR một lần.
 
 ## 3. Trùng khớp với tướng yêu cầu
 
