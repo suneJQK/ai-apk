@@ -286,3 +286,49 @@ chết lúc `setContentView`. Không có công cụ nào báo trước.
 
 Script đã được kiểm chứng ngược: cố tình xoá `layout_width` của `row_macro.xml`
 thì script báo đúng 2 lỗi; phục hồi thì báo OK.
+
+
+## 10. Shizuku thêm lại an toàn (bản 1.2.0)
+
+### Vì sao lỗi trước KHÔNG phải do Shizuku
+
+Log thật từ máy Xiaomi 25053RT47C (Android 16):
+
+```
+InflateException: activity_main line #211: You must supply a layout_width attribute.
+  at MainActivity.buildUi(MainActivity.java:65)
+  at MainActivity.onCreate(MainActivity.java:57)
+```
+
+Chuỗi gọi chứng minh thứ tự: `onCreate` → `buildUi` → `setContentView` → **ném lỗi**.
+Không có dòng nào chạm tới `Shizuku`, `ShizukuProvider` hay `ScreenStream`. Nguyên
+nhân là `TextView` dùng `style="@style/SectionTitle"` thiếu kích thước — độc lập
+hoàn toàn với Shizuku. Đã sửa ở bản 1.1.3.
+
+### Vì sao vẫn phải cẩn thận với Shizuku
+
+`ShizukuProvider` được hệ thống khởi tạo **trước cả Activity**, và theo tài liệu
+chính thức nó *kiểm tra manifest lúc `onCreate`* rồi ném `IllegalStateException`
+nếu `authorities`, `multiprocess`, `exported` hoặc `permission` sai. Một exception
+ở đó = app chết trước khi vẽ gì = không log, không toast.
+
+### Ba lớp bảo vệ trong bản 1.2.0
+
+1. **`ShizukuShell.SafeProvider`** kế thừa `ShizukuProvider`, bọc
+   `onCreate()` và `call()` trong `try/catch`; lỗi được ghi vào `lastError` và
+   trả `true` thay vì làm chết tiến trình.
+2. **Guard `providerReady`** — mọi lời gọi `Shizuku.pingBinder()` chỉ chạy sau khi
+   `SafeProvider.onCreate()` đã chạy thành công. Trước đó trả `false` ngay, nên
+   lớp thư viện không được nạp sớm.
+3. **`catch (Throwable)` ở mọi API** — `connect`, `hasPermission`, `tap`, `swipe`,
+   `exec`, `unbind`. Không có Shizuku, app vẫn đủ chức năng với trợ năng.
+
+### Đối chiếu
+
+| | `dispatchGesture` (trợ năng) | `injectInputEvent` (Shizuku) |
+| --- | --- | --- |
+| Độ trễ | 30–60 ms | 1–3 ms |
+| Huỷ cử chỉ đang chạm khác | Có | Không |
+| Rủi ro lúc khởi động | Không | Có, nếu provider lỗi |
+
+Vì rủi ro nằm ở provider, việc bọc nó là bắt buộc — không phải tuỳ chọn.
