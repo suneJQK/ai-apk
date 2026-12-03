@@ -1,7 +1,6 @@
 package com.sunejqk.automacro;
 
 import android.os.IBinder;
-import android.os.Process;
 import android.os.SystemClock;
 import android.view.InputDevice;
 import android.view.InputEvent;
@@ -183,7 +182,7 @@ public final class ShellMain {
 
     private static String runShell(String cmd) {
         try {
-            Process p = Runtime.getRuntime().exec(new String[]{"sh", "-c", cmd});
+            java.lang.Process p = Runtime.getRuntime().exec(new String[]{"sh", "-c", cmd});
             StringBuilder sb = new StringBuilder();
             BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()));
             String line;
@@ -199,7 +198,7 @@ public final class ShellMain {
     private static String describeUser() {
         try {
             // uid 0 = root, 2000 = shell.
-            return "uid=" + Process.myUid();
+            return "uid=" + android.os.Process.myUid();
         } catch (Throwable t) {
             return "uid=?";
         }

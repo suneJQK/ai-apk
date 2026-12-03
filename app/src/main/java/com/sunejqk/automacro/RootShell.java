@@ -57,7 +57,7 @@ public final class RootShell {
     private static volatile String lastError = "";
     private static volatile String version = "";
 
-    private static Process process;
+    private static java.lang.Process process;
     private static OutputStream toProcess;
     private static BufferedReader fromProcess;
 
@@ -304,7 +304,7 @@ public final class RootShell {
     /** Chạy một lệnh duy nhất bằng su, không giữ tiến trình. Dùng để dò máy. */
     static String runOnce(String cmd, int timeoutMs) {
         try {
-            Process p = new ProcessBuilder("su", "-c", cmd)
+            java.lang.Process p = new ProcessBuilder("su", "-c", cmd)
                     .redirectErrorStream(true).start();
             StringBuilder sb = new StringBuilder();
             BufferedReader r = new BufferedReader(new InputStreamReader(

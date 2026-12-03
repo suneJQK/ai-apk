@@ -400,7 +400,7 @@ public class MacroRunnerService extends Service {
         android.graphics.Point size = svc.screenSize();
         float px = rx * size.x;
         float py = ry * size.y;
-        if (!RootShell.tapAny(px, py, (int) durationMs)) {
+        if (!RootShell.tapAny(Math.round(px), Math.round(py), (int) durationMs)) {
             toast("Không chạm được — kiểm tra trợ năng hoặc kết nối Shizuku");
         }
     }
