@@ -42,6 +42,7 @@ Yêu cầu: JDK 17, Android SDK (compileSdk 35), Gradle 8.11.1 (đã kèm wrappe
 
 ### Xem vùng quét / chẩn đoán
 
+- **✥ Kéo khung chọn vùng quét**: chụp màn hình shop rồi kéo góc/cạnh để chọn đúng dải thẻ tướng (×2 để chỉnh chính xác), lưu theo % màn hình.
 - **👁 Xem vùng quét trên màn hình** (trong Auto Roll) hoặc **👁 Vùng quét Auto Roll** (menu nổi): khoanh khung đỏ + nhãn % lên trên game.
 - **💾 Lưu ảnh vùng quét OCR**: lưu đúng ảnh đã đưa vào OCR vào `Pictures/AutoMacro/`.
 - Chi tiết cơ chế (nhận diện gì, khớp thế nào, mua ra sao): [`docs/AUTO-ROLL-CACH-HOAT-DONG.md`](docs/AUTO-ROLL-CACH-HOAT-DONG.md).

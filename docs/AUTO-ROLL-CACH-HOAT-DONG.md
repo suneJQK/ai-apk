@@ -22,6 +22,26 @@ Lưu ý: game tiếng Việt hiển thị tên tướng theo bản dịch thì O
 
 Không thấy tướng trong vùng đã cấu hình thì app **tự thử mở rộng**: 62–90% → 55–95% → 45–100% trước khi kết luận "không thấy".
 
+> **Cập nhật:** vùng quét giờ chọn bằng **kéo khung** trên ảnh chụp shop (không còn nhập %), và vòng chạy đã được tối ưu để gần như không trễ.
+
+## 2b. Chọn vùng quét bằng kéo khung
+
+1. Trong **Auto Roll** bấm **✥ Kéo khung chọn vùng quét** (hoặc menu nổi → **✥ Đổi vùng quét**).
+2. App chụp màn hình hiện tại và hiện ảnh đó; kéo **góc/cạnh** để chỉnh, kéo **trong khung** để dời, nút **×1/×2** để phóng to khi cần chính xác.
+3. Vùng ngoài khung bị làm tối — chỉ phần sáng trong khung được đưa vào OCR.
+4. **Lưu vùng quét** → áp dụng ngay cho cả Auto Roll lẫn lệnh “xem vùng quét”.
+
+Vùng lưu theo tỉ lệ % màn hình nên đổi độ phân giải không lệch.
+
+## 2c. Tối ưu tốc độ
+
+- Chụp màn hình **và cắt vùng quét trong một lần** (`captureRegion`), không chụp cả màn rồi mới cắt.
+- **Chỉ OCR khi khung hình đổi**: mỗi vòng lấy mẫu thưa 8×6 điểm sáng để tạo “dấu vết” vùng quét; dấu vết trùng thì bỏ qua OCR (tiết kiệm 100–400 ms mỗi vòng).
+- Sau khi bấm roll/mua, app **không ngủ cố định** mà chụp lại liên tục cho tới khi khung hình đổi → mua ngay ở khung đầu tiên có tướng.
+- Không còn thử 3 vùng quét mở rộng; chỉ OCR đúng vùng đã kéo chọn.
+- OCR timeout 3 giây, ảnh chỉ phóng to khi rộng dưới 720 px.
+- Mặc định mới: nghỉ roll **250 ms**, nghỉ sau mua **180 ms** (chỉnh được trong app; `0` = nhanh nhất).
+
 ## 3. Trùng khớp với tướng yêu cầu
 
 Với mỗi dòng OCR và mỗi tướng đã tick:
