@@ -256,3 +256,33 @@ không: nếu LITE mở được mà bản đầy đủ tự tắt, nguyên nhâ
 adb logcat -b crash -d | grep -A 40 automacro
 ```
 hoặc trên máy: Cài đặt → Ứng dụng → AutoMacro → Báo cáo lỗi (tuỳ hãng).
+
+
+## 9. Sự cố "You must supply a layout_width attribute"
+
+Log thật từ máy Xiaomi (Android 16, API 36):
+
+```
+InflateException: Binary XML file line #211 in ...:layout/activity_main:
+  You must supply a layout_width attribute.
+  at MainActivity.buildUi(MainActivity.java:65)
+```
+
+Dòng 211 là một `TextView` dùng `style="@style/SectionTitle"` mà **không khai báo**
+`android:layout_width`. Style đó cũng không có kích thước. ViewGroup không thể
+tạo `LayoutParams` → ném `UnsupportedOperationException` → app tắt ngay khi mở.
+
+Đặc điểm của lỗi này: **AAPT biên dịch vẫn thành công**, APK cài bình thường, chỉ
+chết lúc `setContentView`. Không có công cụ nào báo trước.
+
+### Đã sửa
+
+1. Thêm `layout_width`/`layout_height` cho View đó.
+2. Khai báo luôn hai thuộc tính trong style `SectionTitle` để dùng lại an toàn.
+3. `scripts/check-layouts.py` — duyệt mọi file trong `res/layout`, dùng
+   `xml.etree` để tìm View thiếu một trong hai thuộc tính, có tra cả style và style
+   cha trong `values/styles.xml`. CI chạy script này **trước** khi build, và chạy
+   lại trên APK sau khi build.
+
+Script đã được kiểm chứng ngược: cố tình xoá `layout_width` của `row_macro.xml`
+thì script báo đúng 2 lỗi; phục hồi thì báo OK.
