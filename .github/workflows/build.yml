@@ -72,16 +72,13 @@ jobs:
           (
             set -ex
             APK=app/build/outputs/apk/debug/app-debug.apk
-            base64 -w0 "$APK" > apk.b64
-            BLOB=$(gh api "repos/$GITHUB_REPOSITORY/git/blobs" -f encoding=base64 -F content=@apk.b64 --jq '.sha')
-            BASE_TREE=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq '.tree.sha')
-            TREE=$(jq -n --arg bt "$BASE_TREE" --arg b "$BLOB" \
-              '{base_tree:$bt,tree:[{path:"dist/AutoMacro-v1.0-debug.apk",mode:"100644",type:"blob",sha:$b}]}' \
-              | gh api "repos/$GITHUB_REPOSITORY/git/trees" --input - --jq '.sha')
-            COMMIT=$(jq -n --arg t "$TREE" --arg p "$GITHUB_SHA" \
-              '{message:"CI: add built APK [skip ci]",tree:$t,parents:[$p]}' \
-              | gh api "repos/$GITHUB_REPOSITORY/git/commits" --input - --jq '.sha')
-            gh api "repos/$GITHUB_REPOSITORY/git/refs/heads/$GITHUB_REF_NAME" -X PATCH -f sha="$COMMIT"
+            mkdir -p dist
+            cp "$APK" dist/AutoMacro-v1.0-debug.apk
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -f dist/AutoMacro-v1.0-debug.apk
+            git commit -m "CI: add built APK [skip ci]"
+            git push origin "HEAD:$GITHUB_REF_NAME"
           ) > commit.log 2>&1
           code=$?
           cat commit.log
