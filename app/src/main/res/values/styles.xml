@@ -26,6 +26,10 @@
 
     <!-- Tiêu đề mục -->
     <style name="SectionTitle">
+        <!-- View dùng style này nên đường khai báo kích thước, tránh
+             InflateException "must supply a layout_width" nếu lỡ quên. -->
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
         <item name="android:textSize">12sp</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textColor">@color/textDim</item>
