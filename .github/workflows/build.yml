@@ -101,7 +101,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          TAG=v1.2.2
+          TAG=v1.2.3
           APK=dist/AutoMacro-v1.0-debug.apk
           if ! gh release view "$TAG" > /dev/null 2>&1; then
             gh release create "$TAG" \

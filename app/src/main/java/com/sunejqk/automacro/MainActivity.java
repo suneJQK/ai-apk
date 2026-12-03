@@ -547,7 +547,7 @@ public class MainActivity extends Activity {
 
     private void showMoreMenu() {
         String[] items = {"Xuất macro (JSON)", "Nhập macro (JSON)", "Hướng dẫn",
-                "Kiểm tra quyền", "Lịch sử lỗi"};
+                "Kiểm tra quyền", "Lịch sử lỗi", "Chia sẻ APK lên Drive"};
         new AlertDialog.Builder(this)
                 .setTitle("Khác")
                 .setItems(items, (d, which) -> {
@@ -573,12 +573,55 @@ public class MainActivity extends Activity {
                         case 3:
                             showDiagnostics();
                             break;
-                        default:
+                        case 4:
                             showCrashLog();
+                            break;
+                        default:
+                            shareApk();
                             break;
                     }
                 })
                 .show();
+    }
+
+    /**
+     * Chia sẻ chính APK đang chạy qua Drive/ứng dụng khác.
+     *
+     * <p>Lý do có mục này: lỗi cài phổ biến nhất không phải APK hỏng mà là
+     * <b>tải thiếu</b> (mạng đứt giữa đường) — trình cài chỉ báo chung chung
+     * "problem parsing the package (33)". Gửi thẳng file đang chạy được qua
+     * Drive/Telegram/Zalo là cách chắc chắn nhất để bản sao bên kia cài được.</p>
+     */
+    private void shareApk() {
+        try {
+            android.content.pm.ApplicationInfo info = getApplicationInfo();
+            java.io.File apk = new java.io.File(info.sourceDir);
+            android.net.Uri uri = ApkProvider.uriFor(this);
+            Intent share = new Intent(Intent.ACTION_SEND);
+            share.setType("application/vnd.android.package-archive");
+            share.putExtra(Intent.EXTRA_STREAM, uri);
+            share.putExtra(Intent.EXTRA_SUBJECT, "AutoMacro APK");
+            share.putExtra(Intent.EXTRA_TEXT,
+                    "AutoMacro " + versionLabel() + " — " + apk.length() + " byte");
+            share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(share, "Gửi APK qua"));
+        } catch (Throwable t) {
+            // Không có FileProvider (bản cũ) hoặc thiếu app nhận: nói rõ đường dẫn.
+            new AlertDialog.Builder(this)
+                    .setTitle("Chia sẻ APK")
+                    .setMessage("Không mở được hộp chia sẻ: " + t.getClass().getSimpleName()
+                            + "\n\nĐường dẫn file:\n" + getApplicationInfo().sourceDir)
+                    .setPositiveButton("Đóng", null)
+                    .show();
+        }
+    }
+
+    private String versionLabel() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Throwable t) {
+            return "";
+        }
     }
 
     /** Nếu lần mở trước app bị tắt đột ngột, hiện log cho người dùng. */

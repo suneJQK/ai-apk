@@ -132,6 +132,7 @@ REQUIRED = [
     # Chạy bằng app_process dưới su: thiếu là bản root không bao giờ bật được.
     "Lcom/sunejqk/automacro/ShellMain;",
     "Lcom/sunejqk/automacro/RootShell;",
+    "Lcom/sunejqk/automacro/ApkProvider;",
     "Lcom/sunejqk/automacro/IShellService$Stub;",
     "Lcom/sunejqk/automacro/ShizukuShell$SafeProvider;",
     "Lcom/sunejqk/automacro/App;",

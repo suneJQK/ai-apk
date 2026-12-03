@@ -104,6 +104,13 @@
             android:name="moe.shizuku.client.V3_SUPPORT"
             android:value="true" />
 
+        <!-- Chỉ chia sẻ chính APK của app (xem ApkProvider). -->
+        <provider
+            android:name=".ApkProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <service
             android:name=".AutoRollService"
             android:exported="false"
