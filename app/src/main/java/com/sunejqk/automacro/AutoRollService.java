@@ -90,6 +90,11 @@ public class AutoRollService extends Service {
         return foundVia;
     }
 
+    /** Thời gian OCR khung gần nhất (ms) — hiện ở bảng chẩn đoán Auto Roll. */
+    public static long readMs() {
+        return lastReadMsStatic;
+    }
+
     public static void start(Context ctx) {
         Intent i = new Intent(ctx, AutoRollService.class).setAction(ACTION_START);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

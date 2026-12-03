@@ -633,8 +633,11 @@ public class AutoRollActivity extends Activity {
         }
         if (lỗi != null && !lỗi.isEmpty()) text += "\nLỗi: " + lỗi;
         ScreenStream stream = ScreenStream.get(this);
+        long readMs = AutoRollService.readMs();
         String src = stream.isReady()
                 ? "Nguồn: luồng màn hình (" + stream.frames() + " khung)"
+                  + (readMs > 0 ? " • OCR gần nhất " + readMs + " ms" : "")
+                  + " • chạm: " + RootShell.activeMode()
                 : "Nguồn: ảnh chụp trợ năng (~2–4 ảnh/s)";
         lastSeen.setText(src + "\n" + text);
         refreshScanFields();
