@@ -231,7 +231,24 @@ public final class ShizukuShell {
 
     public static void disconnect() {
         try {
-            if (connection != null) Shizuku.unbindUserService(connection, true);
+            // Có bản Shizuku API dùng 1 tham số, bản mới dùng 2 — gọi bằng
+            // reflection để biên dịch được với cả hai.
+            if (connection != null) {
+                java.lang.reflect.Method m = null;
+                for (java.lang.reflect.Method cand : Shizuku.class.getDeclaredMethods()) {
+                    if ("unbindUserService".equals(cand.getName())) {
+                        m = cand;
+                        break;
+                    }
+                }
+                if (m != null) {
+                    if (m.getParameterTypes().length == 2) {
+                        m.invoke(null, connection, true);
+                    } else {
+                        m.invoke(null, connection);
+                    }
+                }
+            }
         } catch (Throwable ignored) {
         }
         connection = null;
