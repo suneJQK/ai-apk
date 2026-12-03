@@ -189,6 +189,7 @@ public class AutoRollService extends Service {
     }
 
     private void runRoll() {
+        // Đọc lại mỗi vòng để tướng chọn từ menu nổi có hiệu lực ngay.
         Set<String> targets = AutoRollPrefs.selected(this);
         int maxRolls = AutoRollPrefs.maxRolls(this);
         long refreshDelay = AutoRollPrefs.refreshDelay(this);
@@ -207,6 +208,12 @@ public class AutoRollService extends Service {
                 MacroAccessibilityService svc = MacroAccessibilityService.get();
                 if (svc == null) {
                     status = "Mất kết nối trợ năng";
+                    break;
+                }
+                // Đọc lại mỗi vòng để tướng chọn từ menu nổi có hiệu lực ngay.
+                targets = AutoRollPrefs.selected(this);
+                if (targets.isEmpty()) {
+                    status = "Chưa chọn tướng";
                     break;
                 }
                 Bitmap full = svc.screenshotSync();

@@ -44,7 +44,7 @@ Yêu cầu: JDK 17, Android SDK (compileSdk 35), Gradle 8.11.1 (đã kèm wrappe
 
 1. Ở màn hình chính bấm **Bật phím trợ năng nổi** (cần đã bật dịch vụ trợ năng).
 2. Bong bóng **A** hiện trên mọi app: kéo để di chuyển, chạm để mở menu.
-3. Menu có: chạy macro gần nhất, Auto Roll TFT, dừng, lấy toạ độ, Back/Home/Đa nhiệm, mở AutoMacro, tắt phím nổi.
+3. Menu có: **Chọn tướng Auto Roll** (tick tìm kiếm/thêm tướng, bấm **▶ Roll** ngay trong menu, không cần mở app), chạy macro gần nhất, dừng, lấy toạ độ, Back/Home/Đa nhiệm, mở AutoMacro, tắt phím nổi.
 
 ## Cấu trúc
 

@@ -19,13 +19,23 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.accessibility.AccessibilityEvent;
+import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -65,6 +75,13 @@ public class MacroAccessibilityService extends AccessibilityService {
     private LinearLayout floatingView;
     private LinearLayout floatingMenu;
     private boolean floatingExpanded = false;
+
+    private FrameLayout championPanel;
+    private LinearLayout championList;
+    private EditText championSearchBox;
+    private TextView championHint;
+    private final Set<String> championPicked = new HashSet<>();
+    private String championFilter = "";
 
     public static MacroAccessibilityService get() {
         return instance;
@@ -110,6 +127,7 @@ public class MacroAccessibilityService extends AccessibilityService {
     private void cleanup() {
         hideController();
         hideFloatingMenu();
+        hideChampionPicker();
         cancelPicker();
         instance = null;
     }
@@ -348,7 +366,11 @@ public class MacroAccessibilityService extends AccessibilityService {
                 collapseFloatingMenu();
                 runLastMacro();
             });
-            addMenuButton("🎯 Auto Roll TFT", v -> {
+            addMenuButton("🎯 Chọn tướng Auto Roll", v -> {
+                collapseFloatingMenu();
+                showChampionPicker();
+            });
+            addMenuButton("▶ Bắt đầu roll", v -> {
                 collapseFloatingMenu();
                 startAutoRoll();
             });
@@ -474,6 +496,222 @@ public class MacroAccessibilityService extends AccessibilityService {
         } catch (Exception e) {
             Toast.makeText(this, "Không khởi động được — hãy mở AutoMacro", Toast.LENGTH_LONG).show();
         }
+    }
+
+    // --------------------- Chọn tướng ngay trong menu nổi ---------------------
+
+    /** Bảng chọn tướng Auto Roll hiện ngay trên app khác, không cần mở AutoMacro. */
+    public void showChampionPicker() {
+        main.post(() -> {
+            if (championPanel != null || wm == null) return;
+            championPicked.clear();
+            championPicked.addAll(AutoRollPrefs.selected(this));
+            championFilter = "";
+
+            FrameLayout root = new FrameLayout(this);
+            LinearLayout panel = new LinearLayout(this);
+            panel.setOrientation(LinearLayout.VERTICAL);
+            panel.setBackgroundColor(0xF0181818);
+            int pad = dp(10);
+            panel.setPadding(pad, pad, pad, pad);
+
+            LinearLayout titleRow = new LinearLayout(this);
+            titleRow.setOrientation(LinearLayout.HORIZONTAL);
+            titleRow.setGravity(Gravity.CENTER_VERTICAL);
+            TextView title = new TextView(this);
+            title.setText("Chọn tướng Auto Roll");
+            title.setTextColor(Color.WHITE);
+            title.setTextSize(16);
+            LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            titleRow.addView(title, titleLp);
+            Button close = smallButton("✕");
+            close.setOnClickListener(v -> hideChampionPicker());
+            titleRow.addView(close);
+            panel.addView(titleRow);
+
+            championSearchBox = new EditText(this);
+            championSearchBox.setHint("Tìm tướng…");
+            championSearchBox.setTextColor(Color.WHITE);
+            championSearchBox.setHintTextColor(0xFFAAAAAA);
+            championSearchBox.setSingleLine(true);
+            championSearchBox.setInputType(InputType.TYPE_CLASS_TEXT);
+            championSearchBox.setImeOptions(EditorInfo.IME_ACTION_DONE);
+            championSearchBox.addTextChangedListener(new TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+                }
+
+                @Override
+                public void onTextChanged(CharSequence s, int start, int before, int count) {
+                    championFilter = s == null ? "" : s.toString();
+                    renderChampionRows();
+                }
+
+                @Override
+                public void afterTextChanged(Editable s) {
+                }
+            });
+            panel.addView(championSearchBox);
+
+            championHint = new TextView(this);
+            championHint.setTextColor(0xFFBBBBBB);
+            championHint.setTextSize(12);
+            championHint.setPadding(0, dp(4), 0, dp(4));
+            panel.addView(championHint);
+
+            ScrollView scroll = new ScrollView(this);
+            championList = new LinearLayout(this);
+            championList.setOrientation(LinearLayout.VERTICAL);
+            scroll.addView(championList, new ScrollView.LayoutParams(
+                    ScrollView.LayoutParams.MATCH_PARENT,
+                    ScrollView.LayoutParams.WRAP_CONTENT));
+            panel.addView(scroll, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+            LinearLayout actions = new LinearLayout(this);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            Button clear = smallButton("Bỏ chọn");
+            clear.setOnClickListener(v -> {
+                championPicked.clear();
+                AutoRollPrefs.saveSelected(this, championPicked);
+                renderChampionRows();
+            });
+            Button add = smallButton("＋ Thêm");
+            add.setOnClickListener(v -> {
+                String name = championSearchBox.getText().toString().trim();
+                if (name.isEmpty()) {
+                    toastShort("Nhập tên tướng cần thêm");
+                    return;
+                }
+                Set<String> custom = AutoRollPrefs.custom(this);
+                boolean known = false;
+                for (String c : AutoRollPrefs.allChampions(this)) {
+                    if (c.equalsIgnoreCase(name)) {
+                        known = true;
+                        championPicked.add(c);
+                        break;
+                    }
+                }
+                if (!known) {
+                    custom.add(name);
+                    AutoRollPrefs.saveCustom(this, custom);
+                    championPicked.add(name);
+                }
+                AutoRollPrefs.saveSelected(this, championPicked);
+                championSearchBox.setText("");
+                renderChampionRows();
+            });
+            Button start = smallButton("▶ Roll");
+            start.setOnClickListener(v -> {
+                if (championPicked.isEmpty()) {
+                    toastShort("Chọn ít nhất một tướng trước khi roll");
+                    return;
+                }
+                AutoRollPrefs.saveSelected(this, championPicked);
+                hideChampionPicker();
+                startAutoRoll();
+            });
+            actions.addView(clear);
+            actions.addView(add);
+            actions.addView(start);
+            panel.addView(actions);
+
+            FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(
+                    dp(300), FrameLayout.LayoutParams.MATCH_PARENT);
+            root.addView(panel, panelLp);
+
+            root.setFocusableInTouchMode(true);
+            root.setOnKeyListener((v, keyCode, event) -> {
+                if (keyCode == android.view.KeyEvent.KEYCODE_BACK
+                        && event.getAction() == android.view.KeyEvent.ACTION_UP) {
+                    hideChampionPicker();
+                    return true;
+                }
+                return false;
+            });
+
+            WindowManager.LayoutParams lp = overlayParams();
+            // Bỏ FLAG_NOT_FOCUSABLE để ô tìm kiếm nhận bàn phím; vẫn cho chạm ra ngoài.
+            lp.flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                    | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
+            lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
+            lp.gravity = Gravity.CENTER;
+            lp.width = dp(310);
+            lp.height = Math.min(dp(460), Math.round(screenSize().y * 0.72f));
+            try {
+                wm.addView(root, lp);
+                championPanel = root;
+                renderChampionRows();
+            } catch (Exception e) {
+                championPanel = null;
+                toastShort("Không mở được bảng chọn tướng");
+            }
+        });
+    }
+
+    private void renderChampionRows() {
+        if (championList == null) return;
+        championList.removeAllViews();
+        String filter = AutoRollPrefs.normalize(championFilter);
+        int shownCount = 0;
+        for (String name : AutoRollPrefs.allChampions(this)) {
+            if (!filter.isEmpty() && !AutoRollPrefs.normalize(name).contains(filter)) continue;
+            CheckBox cb = new CheckBox(this);
+            cb.setText(name);
+            cb.setTextColor(Color.WHITE);
+            cb.setTextSize(14);
+            cb.setChecked(championPicked.contains(name));
+            cb.setPadding(0, dp(2), 0, dp(2));
+            cb.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                if (isChecked) {
+                    championPicked.add(name);
+                } else {
+                    championPicked.remove(name);
+                }
+                AutoRollPrefs.saveSelected(this, championPicked);
+                updateChampionHint();
+            });
+            championList.addView(cb);
+            shownCount++;
+        }
+        if (shownCount == 0) {
+            TextView empty = new TextView(this);
+            empty.setText("Không có tướng khớp — bấm ＋ Thêm để tạo");
+            empty.setTextColor(0xFFAAAAAA);
+            empty.setTextSize(13);
+            championList.addView(empty);
+        }
+        updateChampionHint();
+    }
+
+    private void updateChampionHint() {
+        if (championHint == null) return;
+        String names = android.text.TextUtils.join(", ", championPicked);
+        if (names.length() > 60) names = names.substring(0, 60) + "…";
+        championHint.setText(championPicked.isEmpty()
+                ? "Chưa chọn tướng nào"
+                : "Đã chọn " + championPicked.size() + ": " + names);
+    }
+
+    public void hideChampionPicker() {
+        main.post(() -> {
+            if (championPanel != null && wm != null) {
+                try {
+                    wm.removeView(championPanel);
+                } catch (Exception ignored) {
+                }
+            }
+            championPanel = null;
+            championList = null;
+            championSearchBox = null;
+            championHint = null;
+        });
+    }
+
+    private void toastShort(String msg) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
     }
 
     private void stopAllRunners() {
