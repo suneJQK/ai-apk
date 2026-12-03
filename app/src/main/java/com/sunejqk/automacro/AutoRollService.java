@@ -410,6 +410,44 @@ public class AutoRollService extends Service {
         return null;
     }
 
+    /** Tên gần đúng đọc được, để hiện chẩn đoán khi không khớp tướng nào. */
+    private String bestGuess(String raw) {
+        String flat = raw == null ? "" : raw.replace('\n', ' ').trim();
+        if (flat.isEmpty()) return "(trống)";
+        return flat.length() > 80 ? flat.substring(0, 80) + "…" : flat;
+    }
+
+    /** So khớp sai 1 ký tự cho tên ≥5 ký tự: "KaiSa"/"Kai'Sa", "Braum"/"Braun". */
+    private static boolean fuzzyMatch(String a, String b) {
+        if (a.equals(b)) return true;
+        if (b.length() < 5) return false;
+        if (a.startsWith(b) || a.endsWith(b)) {
+            return Math.abs(a.length() - b.length()) <= 3;
+        }
+        if (Math.abs(a.length() - b.length()) > 2) return false;
+        int i = 0;
+        int j = 0;
+        int diff = 0;
+        while (i < a.length() && j < b.length()) {
+            if (a.charAt(i) == b.charAt(j)) {
+                i++;
+                j++;
+            } else {
+                diff++;
+                if (diff > 1) return false;
+                if (a.length() > b.length()) {
+                    i++;
+                } else if (b.length() > a.length()) {
+                    j++;
+                } else {
+                    i++;
+                    j++;
+                }
+            }
+        }
+        return diff + (a.length() - i) + (b.length() - j) <= 1;
+    }
+
     private Text recognize(Bitmap bitmap) {
         if (recognizer == null) return null;
         final AtomicReference<Text> ref = new AtomicReference<>();

@@ -104,6 +104,13 @@ public final class AutoRollPrefs {
         return new float[]{scanLeft(ctx), scanTop(ctx), scanRight(ctx), scanBottom(ctx)};
     }
 
+    /** Vùng quét kèm gợi ý khi chưa từng chọn tay. */
+    public static float[] scanRect(Context ctx, float top, float bottom) {
+        float[] r = scanRect(ctx);
+        if (r[2] - r[0] < 0.02f) return new float[]{0f, top, 1f, bottom};
+        return r;
+    }
+
     /** Lưu vùng quét kéo tay; tự đảo/giới hạn để luôn hợp lệ. */
     public static void saveScanRect(Context ctx, float left, float top, float right, float bottom) {
         float l = MacroAction.clamp01(Math.min(left, right));
