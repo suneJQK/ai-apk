@@ -83,7 +83,7 @@ jobs:
             cp dist/AutoMacro-A.apk dist/AutoMacro-v1.0-debug.apk
             echo "--- kiểm tra layout + dex ---"
             python3 scripts/check-layouts.py
-            python3 scripts/verify-dex-references.py dist/AutoMacro-A.apk || true
+            python3 scripts/verify-dex-references.py dist/AutoMacro-B.apk
             for f in dist/AutoMacro-[ABCD].apk; do
               echo "== $f =="
               python3 scripts/axml-dump.py "$f" --tags | grep -E "provider|meta-data|API_V23" || echo "   (không có provider/meta/quyền Shizuku)"
@@ -110,7 +110,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          TAG=v1.2.1
+          TAG=v1.2.1-bisect
           APK=dist/AutoMacro-v1.0-debug.apk
           if ! gh release view "$TAG" > /dev/null 2>&1; then
             gh release create "$TAG" \

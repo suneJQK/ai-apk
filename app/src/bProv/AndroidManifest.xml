@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- B: y hệt manifest của bản 1.2.0 (provider + meta V3_SUPPORT + quyền API_V23). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+
     <application>
         <provider
             android:name=".ShizukuShell$SafeProvider"
