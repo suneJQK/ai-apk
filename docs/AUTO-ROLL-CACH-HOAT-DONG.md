@@ -24,6 +24,27 @@ Không thấy tướng trong vùng đã cấu hình thì app **tự thử mở r
 
 > **Cập nhật:** vùng quét giờ chọn bằng **kéo khung** trên ảnh chụp shop (không còn nhập %), và vòng chạy đã được tối ưu để gần như không trễ.
 
+## 2a. Preset theo shop TFT VN (mặc định mới)
+
+Đo từ ảnh chụp thật (2772×1280, shop 5 thẻ ở dải trên):
+
+| Thành phần | Vị trí |
+|---|---|
+| Vùng quét | x **33% → 100%**, y **29.5% → 36.5%** (đúng hàng ghi tên: Varus, Kayn, Sett, Yunara, Lillia + giá) |
+| Nút **Đổi lại** | **(93%, 74.6%)** — nút tròn "Đổi lại / 2" góc phải dưới |
+| Nút **Mua XP** | (11%, 87%) — không dùng cho auto roll |
+
+![Vùng quét và nút Đổi lại](img/vung-quet-tft.png)
+
+Ảnh đưa vào OCR chỉ là dải tên cao ~90 px; app phóng to 2–3× để ML Kit đọc
+chữ tốt hơn. Nhờ cắt đúng hàng tên, OCR **không đọc lẫn** các dòng tộc/hệ
+(Rock, Heartsteel, Hát Chính, Collab, Đồ Tể, Tốc Kích, K/D-A, Vệ Sĩ…).
+
+![Ảnh OCR thực tế](img/ocr-input-tft.png)
+
+Nút **↺ Về mặc định TFT** trong app đặt lại đúng 2 giá trị trên; **🔍 Tự nhận
+diện vùng shop** dò lại vùng theo ảnh chụp hiện tại nếu bạn đổi máy/tỉ lệ màn hình.
+
 ## 2b. Chọn vùng quét bằng kéo khung
 
 1. Trong **Auto Roll** bấm **✥ Kéo khung chọn vùng quét** (hoặc menu nổi → **✥ Đổi vùng quét**).
