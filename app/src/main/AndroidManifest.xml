@@ -21,11 +21,8 @@
         </intent>
     </queries>
 
-    <!-- Shizuku: cho phép app bind user service chạy bằng adb shell.
-         Nếu người dùng không cài Shizuku thì mục này vô hại. -->
-    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
-
     <application
+        android:name=".App"
         android:allowBackup="true"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
@@ -50,16 +47,6 @@
             android:name=".AutoRollActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
-
-        <!-- Shizuku gửi binder của nó tới provider này. Không cài Shizuku thì
-             provider đơn giản là không được gọi tới. -->
-        <provider
-            android:name="rikka.shizuku.ShizukuProvider"
-            android:authorities="${applicationId}.shizuku"
-            android:enabled="true"
-            android:exported="true"
-            android:multiprocess="false"
-            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
         <activity
             android:name=".CropActivity"

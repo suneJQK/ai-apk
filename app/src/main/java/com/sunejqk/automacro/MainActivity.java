@@ -95,6 +95,8 @@ public class MainActivity extends Activity {
         });
         findViewById(R.id.moreMenu).setOnClickListener(v -> showMoreMenu());
 
+        showCrashIfAny();
+
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED) {
@@ -448,7 +450,8 @@ public class MainActivity extends Activity {
     }
 
     private void showMoreMenu() {
-        String[] items = {"Xuất macro (JSON)", "Nhập macro (JSON)", "Hướng dẫn", "Kiểm tra quyền"};
+        String[] items = {"Xuất macro (JSON)", "Nhập macro (JSON)", "Hướng dẫn",
+                "Kiểm tra quyền", "Lịch sử lỗi"};
         new AlertDialog.Builder(this)
                 .setTitle("Khác")
                 .setItems(items, (d, which) -> {
@@ -471,11 +474,91 @@ public class MainActivity extends Activity {
                         case 2:
                             showHelp();
                             break;
-                        default:
+                        case 3:
                             showDiagnostics();
+                            break;
+                        default:
+                            showCrashLog();
                             break;
                     }
                 })
+                .show();
+    }
+
+    /** Nếu lần mở trước app bị tắt đột ngột, hiện log cho người dùng. */
+    private void showCrashIfAny() {
+        String crash = App.lastCrash(this);
+        if (crash.isEmpty()) return;
+        new AlertDialog.Builder(this)
+                .setTitle("Lần mở trước app bị dừng")
+                .setMessage("AutoMacro đã tắt đột ngột. Thông tin kỹ thuật bên dưới giúp "
+                        + "xác định nguyên nhân:\n\n" + shortCrash(crash))
+                .setPositiveButton("Xem đầy đủ", (d, w) -> showCrashLog())
+                .setNeutralButton("Sao chép", (d, w) -> {
+                    android.content.ClipboardManager cm =
+                            (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("AutoMacro", crash));
+                    toast("Đã sao chép log");
+                })
+                .setNegativeButton("Bỏ qua", (d, w) -> App.clearCrash(this))
+                .show();
+    }
+
+    /** Vài dòng quan trọng nhất: loại lỗi + 3 dòng đầu của stack. */
+    private static String shortCrash(String crash) {
+        String[] lines = crash.split("\n");
+        StringBuilder sb = new StringBuilder();
+        int shown = 0;
+        for (String line : lines) {
+            if (line.startsWith("Thời điểm") || line.startsWith("Thiết bị")
+                    || line.startsWith("Phiên bản")) {
+                sb.append(line).append('\n');
+            }
+        }
+        for (String line : lines) {
+            String t = line.trim();
+            if (t.contains("Exception") || t.contains("Error:")) {
+                sb.append(t).append('\n');
+                break;
+            }
+        }
+        for (String line : lines) {
+            if (line.trim().startsWith("at ") && shown < 3) {
+                sb.append(line.trim()).append('\n');
+                shown++;
+            }
+        }
+        return sb.toString();
+    }
+
+    private void showCrashLog() {
+        String crash = App.lastCrash(this);
+        if (crash.isEmpty()) {
+            toast("Không có lỗi nào được ghi lại");
+            return;
+        }
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        TextView tv = new TextView(this);
+        tv.setText(crash);
+        tv.setTextSize(11);
+        tv.setTextColor(0xFFE8EDF2);
+        tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+        tv.setPadding(28, 28, 28, 28);
+        scroll.addView(tv);
+        new AlertDialog.Builder(this)
+                .setTitle("Lịch sử lỗi")
+                .setView(scroll)
+                .setPositiveButton("Sao chép", (d, w) -> {
+                    android.content.ClipboardManager cm =
+                            (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("AutoMacro", crash));
+                    toast("Đã sao chép log");
+                })
+                .setNeutralButton("Xoá", (d, w) -> {
+                    App.clearCrash(this);
+                    toast("Đã xoá log");
+                })
+                .setNegativeButton("Đóng", null)
                 .show();
     }
 
