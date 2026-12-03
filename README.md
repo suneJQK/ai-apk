@@ -40,6 +40,12 @@ Yêu cầu: JDK 17, Android SDK (compileSdk 35), Gradle 8.11.1 (đã kèm wrappe
 
 > Nhận diện cần **Android 11+** (API chụp màn hình của Accessibility). Máy thấp hơn vẫn dùng macro thường được.
 
+### Đọc trực tiếp hay OCR?
+
+- AutoMacro ưu tiên **đọc text trực tiếp từ cây accessibility** của app đang mở (giống Mika) — không chụp, không OCR. Không đọc được mới chụp ảnh + OCR.
+- Game engine tự vẽ như **TFT** thường **không** cung cấp nội dung cho trợ năng → bắt buộc OCR. Bấm **🔎 Kiểm tra game có cho đọc trực tiếp không** để xem máy bạn báo gì.
+- Chi tiết + dẫn chứng mã nguồn Mika: [`docs/MIKA-VA-DOC-TRUC-TIEP.md`](docs/MIKA-VA-DOC-TRUC-TIEP.md).
+
 ### Xem vùng quét / chẩn đoán
 
 - **Preset TFT có sẵn**: vùng quét mặc định ôm đúng hàng tên tướng (y 29.5–36.5%) và nút **Đổi lại** ở (93%, 74.6%) — bấm **↺ Về mặc định TFT** để áp lại.
