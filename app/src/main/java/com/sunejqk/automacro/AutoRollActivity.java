@@ -2,7 +2,9 @@ package com.sunejqk.automacro;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.Manifest;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -112,6 +114,8 @@ public class AutoRollActivity extends Activity {
             syncChecks();
         });
         findViewById(R.id.addChampion).setOnClickListener(v -> showAddChampion());
+        findViewById(R.id.showScanArea).setOnClickListener(v -> showScanArea());
+        findViewById(R.id.saveScanShot).setOnClickListener(v -> saveScanShot());
         findViewById(R.id.pickRefresh).setOnClickListener(v -> beginPick());
         findViewById(R.id.startRoll).setOnClickListener(v -> startRoll());
         findViewById(R.id.stopRoll).setOnClickListener(v -> {
@@ -283,6 +287,70 @@ public class AutoRollActivity extends Activity {
         AutoRollService.start(this);
         Toast.makeText(this, "Auto Roll đang chạy — mở TFT", Toast.LENGTH_SHORT).show();
         moveTaskToBack(true);
+    }
+
+    /** Khoanh vùng OCR lên trên game để người dùng thấy app đang đọc chỗ nào. */
+    private void showScanArea() {
+        MacroAccessibilityService svc = MacroAccessibilityService.get();
+        if (svc == null) {
+            Toast.makeText(this, "Chưa bật trợ năng AutoMacro", Toast.LENGTH_LONG).show();
+            return;
+        }
+        saveConfig();
+        float top = parsePct(scanTop, AutoRollPrefs.scanTop(this));
+        float bottom = parsePct(scanBottom, AutoRollPrefs.scanBottom(this));
+        svc.showScanArea(top, bottom);
+        Toast.makeText(this, "Đã khoanh vùng quét: mở game để xem. Bấm lại để cập nhật.",
+                Toast.LENGTH_LONG).show();
+        moveTaskToBack(true);
+    }
+
+    /** Lưu ảnh đúng vùng được đưa vào OCR để đối chiếu với text nhận được. */
+    private void saveScanShot() {
+        if (Build.VERSION.SDK_INT <= 28
+                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 20);
+        }
+        MacroAccessibilityService svc = MacroAccessibilityService.get();
+        if (svc == null) {
+            Toast.makeText(this, "Chưa bật trợ năng AutoMacro", Toast.LENGTH_LONG).show();
+            return;
+        }
+        saveConfig();
+        moveTaskToBack(true);
+        handler.postDelayed(() -> {
+            float top = parsePct(scanTop, AutoRollPrefs.scanTop(this));
+            float bottom = parsePct(scanBottom, AutoRollPrefs.scanBottom(this));
+            String path = svc.saveScanCrop(top, bottom);
+            Toast.makeText(this, path == null
+                    ? "Không lưu được ảnh (cần Android 11+ và quyền lưu ảnh)"
+                    : "Đã lưu: " + path, Toast.LENGTH_LONG).show();
+        }, 700);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == 20) {
+            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+                saveScanShot();
+            } else {
+                Toast.makeText(this, "Không có quyền lưu ảnh", Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    private float parsePct(EditText field, float fallback) {
+        try {
+            String v = field.getText().toString().trim();
+            if (v.isEmpty()) return fallback;
+            float f = Float.parseFloat(v.replace(',', '.'));
+            if (f > 1f) f /= 100f;
+            return Math.max(0f, Math.min(1f, f));
+        } catch (Exception e) {
+            return fallback;
+        }
     }
 
     private void refreshStatus() {

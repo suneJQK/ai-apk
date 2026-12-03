@@ -223,6 +223,19 @@
             </LinearLayout>
         </LinearLayout>
 
+        <Button
+            android:id="@+id/showScanArea"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="👁 Xem vùng quét trên màn hình" />
+
+        <Button
+            android:id="@+id/saveScanShot"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="💾 Lưu ảnh vùng quét OCR (để kiểm tra)" />
+
         <CheckBox
             android:id="@+id/stopAfterBuy"
             android:layout_width="match_parent"

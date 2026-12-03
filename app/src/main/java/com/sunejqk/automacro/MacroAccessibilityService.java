@@ -76,6 +76,7 @@ public class MacroAccessibilityService extends AccessibilityService {
     private LinearLayout floatingMenu;
     private boolean floatingExpanded = false;
 
+    private View scanOverlayView;
     private FrameLayout championPanel;
     private LinearLayout championList;
     private EditText championSearchBox;
@@ -128,6 +129,7 @@ public class MacroAccessibilityService extends AccessibilityService {
         hideController();
         hideFloatingMenu();
         hideChampionPicker();
+        hideScanArea();
         cancelPicker();
         instance = null;
     }
@@ -377,6 +379,16 @@ public class MacroAccessibilityService extends AccessibilityService {
             addMenuButton("▶ Bắt đầu roll", v -> {
                 collapseFloatingMenu();
                 startAutoRoll();
+            });
+            addMenuButton("👁 Vùng quét Auto Roll", v -> {
+                collapseFloatingMenu();
+                if (scanOverlayView != null) {
+                    hideScanArea();
+                    toastShort("Đã tắt khung vùng quét");
+                } else {
+                    showScanArea(AutoRollPrefs.scanTop(this), AutoRollPrefs.scanBottom(this));
+                    toastShort("Đã khoanh vùng OCR — chạm lại để tắt");
+                }
             });
             addMenuButton("■ Dừng macro / Auto Roll", v -> {
                 collapseFloatingMenu();
@@ -790,6 +802,70 @@ public class MacroAccessibilityService extends AccessibilityService {
         }
     }
 
+    // ------------------------- Hiển thị vùng quét -------------------------
+
+    /**
+     * Khoanh vùng OCR đang đọc trên màn hình thật (khung đỏ + nhãn %),
+     * để người dùng đối chiếu toạ độ với shop thay vì đoán.
+     */
+    public void showScanArea(float topPct, float bottomPct) {
+        main.post(() -> {
+            if (wm == null) return;
+            hideScanAreaSync();
+            Point size = screenSize();
+            int top = Math.round(size.y * Math.min(topPct, bottomPct));
+            int bottom = Math.round(size.y * Math.max(topPct, bottomPct));
+
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(0x33FF3D00);
+            bg.setStroke(dp(3), 0xFFFF3D00);
+            bg.setCornerRadius(dp(4));
+            box.setBackground(bg);
+
+            TextView label = new TextView(this);
+            label.setText(String.format(Locale.US, "VÙNG OCR  %.0f%% – %.0f%%",
+                    Math.min(topPct, bottomPct) * 100, Math.max(topPct, bottomPct) * 100));
+            label.setTextColor(Color.WHITE);
+            label.setTextSize(12);
+            label.setBackgroundColor(0xCCFF3D00);
+            label.setPadding(dp(6), dp(2), dp(6), dp(2));
+            box.addView(label);
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    Math.max(dp(40), bottom - top));
+            lp.gravity = Gravity.TOP;
+            lp.topMargin = top;
+
+            WindowManager.LayoutParams wlp = overlayParams();
+            wlp.width = WindowManager.LayoutParams.MATCH_PARENT;
+            wlp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            wlp.gravity = Gravity.TOP;
+            wlp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            try {
+                wm.addView(box, wlp);
+                scanOverlayView = box;
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    public void hideScanArea() {
+        main.post(this::hideScanAreaSync);
+    }
+
+    private void hideScanAreaSync() {
+        if (scanOverlayView != null && wm != null) {
+            try {
+                wm.removeView(scanOverlayView);
+            } catch (Exception ignored) {
+            }
+        }
+        scanOverlayView = null;
+    }
+
     // ------------------------- Chọn toạ độ -------------------------
 
     public void startPick(Context ctx, String origin, long delayMs) {
@@ -984,6 +1060,66 @@ public class MacroAccessibilityService extends AccessibilityService {
                 default:
                     return "mã " + code;
             }
+        }
+    }
+
+    /**
+     * Chụp + cắt đúng vùng OCR đang dùng và lưu thành file PNG trong
+     * Pictures/AutoMacro, để người dùng mở ảnh đối chiếu với text OCR.
+     * Trả về đường dẫn file, hoặc null nếu không chụp/lưu được.
+     */
+    public String saveScanCrop(float topPct, float bottomPct) {
+        Bitmap full = screenshotSync();
+        if (full == null) return null;
+        Bitmap crop = null;
+        try {
+            int top = Math.round(full.getHeight() * Math.min(topPct, bottomPct));
+            int bottom = Math.round(full.getHeight() * Math.max(topPct, bottomPct));
+            top = Math.max(0, Math.min(top, full.getHeight() - 2));
+            bottom = Math.max(top + 1, Math.min(bottom, full.getHeight()));
+            crop = Bitmap.createBitmap(full, 0, top, full.getWidth(), bottom - top);
+            String name = "scan-"
+                    + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
+                    .format(new java.util.Date()) + ".png";
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                return saveViaMediaStore(crop, name);
+            }
+            java.io.File dir = new java.io.File(
+                    android.os.Environment.getExternalStoragePublicDirectory(
+                            android.os.Environment.DIRECTORY_PICTURES), "AutoMacro");
+            if (!dir.exists() && !dir.mkdirs()) return null;
+            java.io.File out = new java.io.File(dir, name);
+            java.io.FileOutputStream fos = new java.io.FileOutputStream(out);
+            crop.compress(Bitmap.CompressFormat.PNG, 100, fos);
+            fos.close();
+            return out.getAbsolutePath();
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (crop != null) crop.recycle();
+            full.recycle();
+        }
+    }
+
+    /** Android 10+ bắt buộc ghi ảnh qua MediaStore (scoped storage). */
+    @android.annotation.TargetApi(Build.VERSION_CODES.Q)
+    private String saveViaMediaStore(Bitmap crop, String name) {
+        try {
+            android.content.ContentValues values = new android.content.ContentValues();
+            values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
+            values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "image/png");
+            values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,
+                    android.os.Environment.DIRECTORY_PICTURES + "/AutoMacro");
+            android.net.Uri uri = getContentResolver().insert(
+                    android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+            if (uri == null) return null;
+            java.io.OutputStream os = getContentResolver().openOutputStream(uri);
+            if (os == null) return null;
+            crop.compress(Bitmap.CompressFormat.PNG, 100, os);
+            os.close();
+            return "Pictures/AutoMacro/" + name;
+        } catch (Exception e) {
+            return null;
         }
     }
 

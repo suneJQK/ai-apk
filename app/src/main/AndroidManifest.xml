@@ -5,6 +5,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Chỉ dùng để lưu ảnh vùng quét cho người dùng tự kiểm tra (Android 9 trở xuống). -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
 
     <!-- Chỉ đọc danh sách app có biểu tượng để chọn app cần mở; không đọc toàn bộ package. -->
     <queries>
