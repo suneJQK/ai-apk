@@ -120,17 +120,15 @@ def main(apk):
 
 
 REQUIRED = [
-    # Lớp của app: nếu mất là build sai cấu hình.
+    # Lớp của app: nếu mất là build sai cấu hình hoặc R8 đã lọc nhầm.
+    "Lcom/sunejqk/automacro/App;",
     "Lcom/sunejqk/automacro/CrashScreen;",
-    "Lcom/sunejqk/automacro/App;",
-    "Lcom/sunejqk/automacro/ImageMatch;",
-    "Lcom/sunejqk/automacro/TemplateStore;",
-    "Lcom/sunejqk/automacro/CropActivity;",
     "Lcom/sunejqk/automacro/MainActivity;",
+    "Lcom/sunejqk/automacro/AutoRollActivity;",
     "Lcom/sunejqk/automacro/AutoRollService;",
-    "Lcom/sunejqk/automacro/App;",
-    "Lcom/sunejqk/automacro/ShellService;",
-    "Lcom/sunejqk/automacro/IShellService$Stub;",
+    "Lcom/sunejqk/automacro/MacroRunnerService;",
+    "Lcom/sunejqk/automacro/MacroAccessibilityService;",
+    "Lcom/sunejqk/automacro/ScreenStream;",
     "Lcom/sunejqk/automacro/ImageMatch;",
     "Lcom/sunejqk/automacro/TemplateStore;",
     "Lcom/sunejqk/automacro/CropActivity;",
@@ -143,8 +141,8 @@ def check_required(defined):
         print(f"error: {len(missing)} lớp BẮT BUỘC bị thiếu trong APK:")
         for t in missing:
             print("  ", t)
-        print("\nGợi ý: kiểm tra dependencies trong app/build.gradle — thiếu artifact "
-              "nào thì thêm artifact đó (Shizuku cần đủ api + provider + aidl + shared).")
+        print("\nGợi ý: xem app/build.gradle và thư mục app/src/main/java — lớp phải "
+              "nằm trong APK; nếu là thư viện thì kiểm tra đã khai báo đủ artifact chưa.")
         return 1
     print(f"OK: đủ {len(REQUIRED)} lớp bắt buộc.")
     return 0
