@@ -40,6 +40,12 @@ Yêu cầu: JDK 17, Android SDK (compileSdk 35), Gradle 8.11.1 (đã kèm wrappe
 
 > Nhận diện cần **Android 11+** (API chụp màn hình của Accessibility). Máy thấp hơn vẫn dùng macro thường được.
 
+### Phím trợ năng nổi (AssistiveTouch)
+
+1. Ở màn hình chính bấm **Bật phím trợ năng nổi** (cần đã bật dịch vụ trợ năng).
+2. Bong bóng **A** hiện trên mọi app: kéo để di chuyển, chạm để mở menu.
+3. Menu có: chạy macro gần nhất, Auto Roll TFT, dừng, lấy toạ độ, Back/Home/Đa nhiệm, mở AutoMacro, tắt phím nổi.
+
 ## Cấu trúc
 
 | File | Vai trò |
@@ -50,6 +56,7 @@ Yêu cầu: JDK 17, Android SDK (compileSdk 35), Gradle 8.11.1 (đã kèm wrappe
 | `MainActivity`, `MacroEditActivity` | UI quản lý và soạn macro |
 | `AutoRollActivity`, `AutoRollService`, `AutoRollPrefs` | Chọn tướng, cấu hình và vòng lặp roll/mua |
 | `MacroAccessibilityService#screenshotSync` | Chụp màn hình (Android 11+) cho OCR |
+| `MacroAccessibilityService` phím nổi + `FloatingMenuPrefs` | Bong bóng AssistiveTouch, menu thao tác nhanh và vị trí bong bóng |
 | `ChampionData` | Danh sách tên tướng phổ biến; người dùng thêm được tên mới |
 
 Không cần quyền hiển thị trên app khác: bảng nổi dùng accessibility overlay. Không cần root, không cần ADB.

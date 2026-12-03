@@ -130,6 +130,7 @@ public class MacroRunnerService extends Service {
             return START_NOT_STICKY;
         }
         macro = loaded;
+        FloatingMenuPrefs.setLastMacroId(this, macro.id);
         paused = false;
         stopRequested = false;
         startWorker();

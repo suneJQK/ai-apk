@@ -30,6 +30,7 @@ public class MainActivity extends Activity {
     private final java.util.ArrayList<Macro> macros = new java.util.ArrayList<>();
     private ArrayAdapter<Macro> adapter;
     private TextView statusText;
+    private android.widget.Button floatingToggle;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -57,6 +58,8 @@ public class MainActivity extends Activity {
         });
         findViewById(R.id.autoRoll).setOnClickListener(v ->
                 startActivity(new Intent(this, AutoRollActivity.class)));
+        floatingToggle = findViewById(R.id.floatingToggle);
+        floatingToggle.setOnClickListener(v -> toggleFloatingMenu());
         statusText.setOnClickListener(v -> openAccessibilitySettings());
 
         if (Build.VERSION.SDK_INT >= 33
@@ -75,6 +78,32 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refresh();
+        updateFloatingToggle();
+    }
+
+    private void toggleFloatingMenu() {
+        boolean enable = !FloatingMenuPrefs.enabled(this);
+        FloatingMenuPrefs.setEnabled(this, enable);
+        MacroAccessibilityService svc = MacroAccessibilityService.get();
+        if (enable) {
+            if (svc != null) {
+                svc.showFloatingMenu();
+                Toast.makeText(this, "Đã bật phím trợ năng nổi", Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this,
+                        "Bật dịch vụ trợ năng AutoMacro để dùng phím nổi", Toast.LENGTH_LONG).show();
+                openAccessibilitySettings();
+            }
+        } else if (svc != null) {
+            svc.hideFloatingMenu();
+        }
+        updateFloatingToggle();
+    }
+
+    private void updateFloatingToggle() {
+        if (floatingToggle == null) return;
+        floatingToggle.setText(FloatingMenuPrefs.enabled(this)
+                ? R.string.btn_floating_off : R.string.btn_floating_on);
     }
 
     private void refresh() {

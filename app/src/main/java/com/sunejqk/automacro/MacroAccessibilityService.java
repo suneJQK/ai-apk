@@ -8,6 +8,7 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
+import android.graphics.drawable.GradientDrawable;
 import android.hardware.HardwareBuffer;
 import android.os.Build;
 import android.os.Handler;
@@ -61,6 +62,10 @@ public class MacroAccessibilityService extends AccessibilityService {
     private boolean picking = false;
     private String pickerOrigin = PickStore.ORIGIN_CONTROLLER;
 
+    private LinearLayout floatingView;
+    private LinearLayout floatingMenu;
+    private boolean floatingExpanded = false;
+
     public static MacroAccessibilityService get() {
         return instance;
     }
@@ -78,6 +83,7 @@ public class MacroAccessibilityService extends AccessibilityService {
         super.onServiceConnected();
         instance = this;
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+        if (FloatingMenuPrefs.enabled(this)) showFloatingMenu();
     }
 
     @Override
@@ -103,6 +109,7 @@ public class MacroAccessibilityService extends AccessibilityService {
 
     private void cleanup() {
         hideController();
+        hideFloatingMenu();
         cancelPicker();
         instance = null;
     }
@@ -311,6 +318,229 @@ public class MacroAccessibilityService extends AccessibilityService {
                     }
                     return true;
                 case MotionEvent.ACTION_UP:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+    }
+
+    // ------------------------- Phím trợ năng nổi -------------------------
+
+    /** Bong bóng + menu phím tắt nổi trên mọi app (AssistiveTouch). */
+    public void showFloatingMenu() {
+        main.post(() -> {
+            if (floatingView != null || wm == null) return;
+            LinearLayout root = new LinearLayout(this);
+            root.setOrientation(LinearLayout.VERTICAL);
+
+            floatingMenu = new LinearLayout(this);
+            floatingMenu.setOrientation(LinearLayout.VERTICAL);
+            floatingMenu.setBackgroundColor(0xEE202020);
+            int pad = dp(8);
+            floatingMenu.setPadding(pad, pad, pad, pad);
+            floatingMenu.setVisibility(View.GONE);
+            LinearLayout.LayoutParams menuLp = new LinearLayout.LayoutParams(
+                    dp(220), LinearLayout.LayoutParams.WRAP_CONTENT);
+            root.addView(floatingMenu, menuLp);
+
+            addMenuButton("▶ Chạy macro gần nhất", v -> {
+                collapseFloatingMenu();
+                runLastMacro();
+            });
+            addMenuButton("🎯 Auto Roll TFT", v -> {
+                collapseFloatingMenu();
+                startAutoRoll();
+            });
+            addMenuButton("■ Dừng macro / Auto Roll", v -> {
+                collapseFloatingMenu();
+                stopAllRunners();
+            });
+            addMenuButton("📍 Lấy toạ độ", v -> {
+                collapseFloatingMenu();
+                PickStore.clearPending(this);
+                startPick(this, PickStore.ORIGIN_CONTROLLER, 500);
+            });
+            addMenuButton("◀ Back", v -> {
+                collapseFloatingMenu();
+                performGlobalAction(GLOBAL_ACTION_BACK);
+            });
+            addMenuButton("● Home", v -> {
+                collapseFloatingMenu();
+                performGlobalAction(GLOBAL_ACTION_HOME);
+            });
+            addMenuButton("▣ Đa nhiệm", v -> {
+                collapseFloatingMenu();
+                performGlobalAction(GLOBAL_ACTION_RECENTS);
+            });
+            addMenuButton("↗ Mở AutoMacro", v -> {
+                collapseFloatingMenu();
+                openApp();
+            });
+            addMenuButton("✕ Tắt phím nổi", v -> {
+                FloatingMenuPrefs.setEnabled(this, false);
+                hideFloatingMenu();
+            });
+
+            Button bubble = new Button(this);
+            bubble.setText("A");
+            bubble.setTextColor(Color.WHITE);
+            bubble.setTextSize(20);
+            bubble.setGravity(Gravity.CENTER);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setShape(GradientDrawable.OVAL);
+            bg.setColor(0xDD3949AB);
+            bg.setStroke(dp(2), 0xAAFFFFFF);
+            bubble.setBackground(bg);
+            LinearLayout.LayoutParams bubbleLp = new LinearLayout.LayoutParams(dp(56), dp(56));
+            bubbleLp.topMargin = dp(6);
+            root.addView(bubble, bubbleLp);
+
+            bubble.setOnTouchListener(new BubbleTouch(root));
+
+            WindowManager.LayoutParams lp = overlayParams();
+            lp.width = WindowManager.LayoutParams.WRAP_CONTENT;
+            lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            lp.gravity = Gravity.TOP | Gravity.START;
+            lp.x = FloatingMenuPrefs.x(this);
+            lp.y = FloatingMenuPrefs.y(this);
+            try {
+                wm.addView(root, lp);
+                floatingView = root;
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    private void addMenuButton(String text, View.OnClickListener listener) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setTextSize(13);
+        b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        int p = dp(8);
+        b.setPadding(p, p, p, p);
+        b.setOnClickListener(listener);
+        floatingMenu.addView(b, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+    }
+
+    private void toggleFloatingMenu() {
+        if (floatingMenu == null) return;
+        floatingExpanded = !floatingExpanded;
+        floatingMenu.setVisibility(floatingExpanded ? View.VISIBLE : View.GONE);
+    }
+
+    private void collapseFloatingMenu() {
+        floatingExpanded = false;
+        if (floatingMenu != null) floatingMenu.setVisibility(View.GONE);
+    }
+
+    public void hideFloatingMenu() {
+        main.post(() -> {
+            if (floatingView != null && wm != null) {
+                try {
+                    wm.removeView(floatingView);
+                } catch (Exception ignored) {
+                }
+            }
+            floatingView = null;
+            floatingMenu = null;
+            floatingExpanded = false;
+        });
+    }
+
+    private void runLastMacro() {
+        String id = FloatingMenuPrefs.lastMacroId(this);
+        if (id == null || id.isEmpty()) {
+            Toast.makeText(this, "Chưa có macro nào — mở AutoMacro để tạo/chạy macro trước",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            MacroRunnerService.start(this, id);
+            Toast.makeText(this, "Đang chạy macro gần nhất", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Không khởi động được — hãy mở AutoMacro", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void startAutoRoll() {
+        try {
+            AutoRollService.start(this);
+            Toast.makeText(this, "Đang bật Auto Roll", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Không khởi động được — hãy mở AutoMacro", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void stopAllRunners() {
+        try {
+            MacroRunnerService.stop(this);
+        } catch (Exception ignored) {
+        }
+        try {
+            AutoRollService.stop(this);
+        } catch (Exception ignored) {
+        }
+        Toast.makeText(this, "Đã gửi lệnh dừng", Toast.LENGTH_SHORT).show();
+    }
+
+    private void openApp() {
+        Intent i = new Intent(this, MainActivity.class);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        try {
+            startActivity(i);
+        } catch (Exception e) {
+            Toast.makeText(this, "Hãy mở AutoMacro từ màn hình chính", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private final class BubbleTouch implements View.OnTouchListener {
+        private final View target;
+        private int startX;
+        private int startY;
+        private float downX;
+        private float downY;
+        private boolean dragged;
+
+        BubbleTouch(View target) {
+            this.target = target;
+        }
+
+        @Override
+        public boolean onTouch(View v, MotionEvent e) {
+            WindowManager.LayoutParams lp = (WindowManager.LayoutParams) target.getLayoutParams();
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    startX = lp.x;
+                    startY = lp.y;
+                    downX = e.getRawX();
+                    downY = e.getRawY();
+                    dragged = false;
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    int dx = Math.round(e.getRawX() - downX);
+                    int dy = Math.round(e.getRawY() - downY);
+                    if (Math.abs(dx) > dp(5) || Math.abs(dy) > dp(5)) dragged = true;
+                    if (dragged) {
+                        lp.x = startX + dx;
+                        lp.y = startY + dy;
+                        try {
+                            wm.updateViewLayout(target, lp);
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    if (dragged) {
+                        FloatingMenuPrefs.savePosition(MacroAccessibilityService.this,
+                                lp.x, lp.y);
+                    } else {
+                        toggleFloatingMenu();
+                    }
                     return true;
                 default:
                     return false;

@@ -50,6 +50,13 @@
         android:layout_marginBottom="8dp"
         android:text="🎯 Auto Roll TFT — chọn tướng, tự nhận diện &amp; mua" />
 
+    <Button
+        android:id="@+id/floatingToggle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="8dp"
+        android:text="Bật phím trợ năng nổi" />
+
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
