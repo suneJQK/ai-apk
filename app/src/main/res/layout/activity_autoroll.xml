@@ -224,6 +224,13 @@
         </LinearLayout>
 
         <Button
+            android:id="@+id/dragScanArea"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="✥ Kéo khung chọn vùng quét" />
+
+        <Button
             android:id="@+id/showScanArea"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

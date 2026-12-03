@@ -114,6 +114,14 @@ public class AutoRollActivity extends Activity {
             syncChecks();
         });
         findViewById(R.id.addChampion).setOnClickListener(v -> showAddChampion());
+        // Vùng quét giờ chọn bằng kéo khung; 2 ô % chỉ còn để xem giá trị.
+        scanTop.setEnabled(false);
+        scanBottom.setEnabled(false);
+        scanTop.setText(String.format(java.util.Locale.US, "%.0f",
+                AutoRollPrefs.scanTop(this) * 100));
+        scanBottom.setText(String.format(java.util.Locale.US, "%.0f",
+                AutoRollPrefs.scanBottom(this) * 100));
+        findViewById(R.id.dragScanArea).setOnClickListener(v -> dragScanArea());
         findViewById(R.id.showScanArea).setOnClickListener(v -> showScanArea());
         findViewById(R.id.saveScanShot).setOnClickListener(v -> saveScanShot());
         findViewById(R.id.pickRefresh).setOnClickListener(v -> beginPick());
@@ -193,20 +201,20 @@ public class AutoRollActivity extends Activity {
         maxRolls.setText(String.valueOf(AutoRollPrefs.maxRolls(this)));
         refreshDelay.setText(String.valueOf(AutoRollPrefs.refreshDelay(this)));
         buyDelay.setText(String.valueOf(AutoRollPrefs.buyDelay(this)));
-        scanTop.setText(String.valueOf(MacroAction.pct(AutoRollPrefs.scanTop(this))));
-        scanBottom.setText(String.valueOf(MacroAction.pct(AutoRollPrefs.scanBottom(this))));
+        refreshScanFields();
         stopAfterBuy.setChecked(AutoRollPrefs.stopAfterBuy(this));
     }
 
     private void saveConfig() {
         AutoRollPrefs.saveRefresh(this, parsePct(refreshX, 0.86f), parsePct(refreshY, 0.93f));
+        float[] rect = AutoRollPrefs.scanRect(this);
+        // Ô % bị khoá; vùng quét do màn hình kéo khung lưu, ở đây chỉ giữ nguyên.
         AutoRollPrefs.saveConfig(this,
                 (int) Math.min(100000, parseLong(maxRolls, 0)),
-                parseLong(refreshDelay, 700),
-                parseLong(buyDelay, 350),
+                Math.max(0, parseLong(refreshDelay, 250)),
+                Math.max(0, parseLong(buyDelay, 180)),
                 stopAfterBuy.isChecked(),
-                parsePct(scanTop, 0.62f),
-                parsePct(scanBottom, 0.90f));
+                rect[1], rect[3]);
     }
 
     private static long parseLong(EditText e, long fallback) {
@@ -289,6 +297,33 @@ public class AutoRollActivity extends Activity {
         moveTaskToBack(true);
     }
 
+    private static final int REQ_SCAN_AREA = 30;
+
+    /** Mở màn hình kéo khung trên ảnh chụp màn hình để chọn vùng quét. */
+    private void dragScanArea() {
+        if (MacroAccessibilityService.get() == null) {
+            Toast.makeText(this, "Bật trợ năng AutoMacro trước khi chọn vùng quét",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        saveConfig();
+        startActivityForResult(new Intent(this, ScanAreaActivity.class), REQ_SCAN_AREA);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_SCAN_AREA && resultCode == RESULT_OK && data != null) {
+            AutoRollPrefs.saveScanRect(this,
+                    data.getFloatExtra(ScanAreaActivity.EXTRA_LEFT, 0f) / 100f,
+                    data.getFloatExtra(ScanAreaActivity.EXTRA_TOP, 0.62f) / 100f,
+                    data.getFloatExtra(ScanAreaActivity.EXTRA_RIGHT, 1f) / 100f,
+                    data.getFloatExtra(ScanAreaActivity.EXTRA_BOTTOM, 0.90f) / 100f);
+            loadConfig();
+            Toast.makeText(this, "Đã lưu vùng quét mới", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     /** Khoanh vùng OCR lên trên game để người dùng thấy app đang đọc chỗ nào. */
     private void showScanArea() {
         MacroAccessibilityService svc = MacroAccessibilityService.get();
@@ -299,7 +334,8 @@ public class AutoRollActivity extends Activity {
         saveConfig();
         float top = parsePct(scanTop, AutoRollPrefs.scanTop(this));
         float bottom = parsePct(scanBottom, AutoRollPrefs.scanBottom(this));
-        svc.showScanArea(top, bottom);
+        float[] rect = AutoRollPrefs.scanRect(this);
+        svc.showScanRect(rect[0], rect[1], rect[2], rect[3]);
         Toast.makeText(this, "Đã khoanh vùng quét: mở game để xem. Bấm lại để cập nhật.",
                 Toast.LENGTH_LONG).show();
         moveTaskToBack(true);
@@ -322,7 +358,8 @@ public class AutoRollActivity extends Activity {
         handler.postDelayed(() -> {
             float top = parsePct(scanTop, AutoRollPrefs.scanTop(this));
             float bottom = parsePct(scanBottom, AutoRollPrefs.scanBottom(this));
-            String path = svc.saveScanCrop(top, bottom);
+            float[] rect = AutoRollPrefs.scanRect(this);
+            String path = svc.saveScanCrop(rect[0], rect[1], rect[2], rect[3]);
             Toast.makeText(this, path == null
                     ? "Không lưu được ảnh (cần Android 11+ và quyền lưu ảnh)"
                     : "Đã lưu: " + path, Toast.LENGTH_LONG).show();
@@ -341,6 +378,13 @@ public class AutoRollActivity extends Activity {
         }
     }
 
+    private void refreshScanFields() {
+        if (scanTop == null || scanBottom == null) return;
+        float[] r = AutoRollPrefs.scanRect(this);
+        scanTop.setText(String.format(java.util.Locale.US, "%.0f", r[1] * 100));
+        scanBottom.setText(String.format(java.util.Locale.US, "%.0f", r[3] * 100));
+    }
+
     private void refreshStatus() {
         statusText.setText("Trạng thái: " + AutoRollService.status()
                 + " • Roll " + AutoRollService.rolls()
@@ -352,5 +396,6 @@ public class AutoRollActivity extends Activity {
                 : "OCR gần nhất: " + seen;
         if (lỗi != null && !lỗi.isEmpty()) text += "\nLỗi: " + lỗi;
         lastSeen.setText(text);
+        refreshScanFields();
     }
 }

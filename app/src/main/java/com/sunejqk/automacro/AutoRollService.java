@@ -193,15 +193,22 @@ public class AutoRollService extends Service {
         updateStatus();
     }
 
+    /**
+     * Vòng chạy tối ưu độ trễ.
+     *
+     * <p>Ý tưởng: chụp màn hình rất nhanh, OCR mới là phần tốn thời gian.
+     * Vì vậy app chụp liên tục một vùng duy nhất đã chọn tay, so sánh dấu vết
+     * khung hình; chỉ khi shop ĐỔI mới chạy OCR. Nhờ vậy không tốn 1 lần OCR
+     * mỗi vòng và gần như mua ngay ở khung hình đầu tiên có tướng.</p>
+     */
     private void runRoll() {
-        // Đọc lại mỗi vòng để tướng chọn từ menu nổi có hiệu lực ngay.
-        Set<String> targets = AutoRollPrefs.selected(this);
         int maxRolls = AutoRollPrefs.maxRolls(this);
         long refreshDelay = AutoRollPrefs.refreshDelay(this);
         long buyDelay = AutoRollPrefs.buyDelay(this);
         boolean stopAfterBuy = AutoRollPrefs.stopAfterBuy(this);
-        float scanTop = AutoRollPrefs.scanTop(this);
-        float scanBottom = AutoRollPrefs.scanBottom(this);
+        String lastHash = "";
+        long lastRollAt = 0;
+        long lastBuyAt = 0;
         try {
             while (!stopRequested) {
                 waitWhilePaused();
@@ -211,95 +218,98 @@ public class AutoRollService extends Service {
                     status = "Mất kết nối trợ năng";
                     break;
                 }
-                // Đọc lại mỗi vòng để tướng chọn từ menu nổi có hiệu lực ngay.
-                targets = AutoRollPrefs.selected(this);
+                Set<String> targets = AutoRollPrefs.selected(this);
                 if (targets.isEmpty()) {
                     status = "Chưa chọn tướng";
                     break;
                 }
-                Bitmap full = svc.screenshotSync();
-                if (full == null) {
+                float[] rect = AutoRollPrefs.scanRect(this);
+
+                Bitmap crop = svc.captureRegion(rect[0], rect[1], rect[2], rect[3]);
+                if (crop == null) {
                     lastError = svc.lastScreenshotError();
                     if (lastError.isEmpty()) lastError = "chụp null, không rõ mã lỗi";
                     status = "Không chụp được màn hình (" + lastError + ")";
                     updateStatus();
-                    if (!sleep(1200)) break;
+                    if (!sleep(900)) break;
                     continue;
                 }
-                // Thử vùng quét đã cấu hình trước; nếu không thấy thì mở rộng
-                // dần (nhiều máy tỉ lệ 20:9 khiến hàng shop cao/thấp hơn mặc định).
+
+                String hash = signature(crop);
+                if (hash.equals(lastHash)) {
+                    // Khung hình chưa đổi (đang chờ game phản hồi) — không OCR lại.
+                    if (!sleep(90)) break;
+                    continue;
+                }
+                lastHash = hash;
+
+                Text text = recognize(crop);
+                if (text == null) {
+                    lastError = "OCR chậm (quá 3s)";
+                    if (!sleep(200)) break;
+                    continue;
+                }
+                lastSeen = text.getText().replace('\n', ' ');
+                if (lastSeen.length() > 200) lastSeen = lastSeen.substring(0, 200);
+
                 Set<String> misread = new java.util.HashSet<>();
-                List<Found> found = new ArrayList<>();
-                lastSeen = "";
-                for (float[] range : scanRanges(scanTop, scanBottom)) {
-                    int[] region = new int[2];
-                    Bitmap crop = cropAuto(full, range[0], range[1], region);
-                    if (crop == null) continue;
-                    Text text = recognize(crop);
-                    if (text == null) {
-                        lastError = "OCR không trả kết quả (quá 8s)";
+                int[] origin = svc.lastScanRect();
+                float ratio = crop.getWidth() / (float) svc.lastScanWidth();
+                List<Found> found = findTargets(text, targets, origin, ratio, misread);
+
+                long now = System.currentTimeMillis();
+                if (!found.isEmpty()) {
+                    Found f = found.get(0);
+                    status = "Thấy " + f.name + " → mua";
+                    updateStatus();
+                    boolean ok = svc.tapSync(f.x, f.y);
+                    if (!ok) {
+                        lastError = "chạm mua bị từ chối";
+                        status = "Thấy " + f.name + " nhưng không chạm được";
+                        updateStatus();
                         continue;
                     }
-                    if (lastSeen.isEmpty()) {
-                        lastSeen = text.getText().replace('\n', ' ');
-                        if (lastSeen.length() > 200) lastSeen = lastSeen.substring(0, 200);
-                    }
-                    found = findTargets(text, targets, region[0], region[1], misread);
-                    if (!found.isEmpty()) {
-                        lastError = "";
+                    bought++;
+                    lastBuyAt = now;
+                    lastHash = "";
+                    lastError = "";
+                    if (stopAfterBuy) {
+                        status = "Đã mua " + f.name;
                         break;
                     }
+                    if (!sleep(buyDelay)) break;
+                } else {
                     if (lastError.isEmpty() && !misread.isEmpty()) {
                         lastError = "OCR đọc: " + bestGuess(text.getText());
                     }
-                }
-                if (!found.isEmpty()) {
-                    lastError = "";
-                    boolean boughtOne = false;
-                    for (Found f : found) {
-                        if (stopRequested) break;
-                        status = "Thấy " + f.name + " → mua";
-                        updateStatus();
-                        boolean ok = svc.tapSync(f.x, f.y);
-                        if (ok) {
-                            // Chạm lần 2 sau một nhịp: một số máy/game bỏ qua
-                            // cú chạm đầu khi overlay vừa đóng hoặc khung hình đang đổi.
-                            ok = sleep(160) && svc.tapSync(f.x, f.y);
-                        }
-                        if (!ok) {
-                            lastError = "chạm mua bị từ chối";
-                            status = "Thấy " + f.name + " nhưng không chạm được";
-                            updateStatus();
-                            continue;
-                        }
-                        bought++;
-                        boughtOne = true;
-                        if (!sleep(buyDelay)) break;
-                        if (stopAfterBuy) break;
-                    }
-                    if (stopAfterBuy && boughtOne) {
-                        status = "Đã mua " + found.get(0).name;
-                        break;
-                    }
-                    if (!sleep(300)) break;
-                } else {
                     if (maxRolls > 0 && rolls >= maxRolls) {
                         status = "Đã đủ " + maxRolls + " lần roll";
                         break;
                     }
-                    status = "Không thấy tướng chọn → roll " + (rolls + 1)
+                    // Đổi shop vừa xong: chờ một nhịp ngắn để game kịp vẽ thẻ mới.
+                    long sinceBuy = now - lastBuyAt;
+                    long sinceRoll = now - lastRollAt;
+                    long wait = Math.max(0, refreshDelay - sinceRoll);
+                    if (lastBuyAt > 0 && sinceBuy < 250) wait = Math.max(wait, 250 - sinceBuy);
+                    if (wait > 0 && !sleep(wait)) break;
+                    status = "Roll " + (rolls + 1)
                             + (lastError.isEmpty() ? "" : " (" + lastError + ")");
                     updateStatus();
                     Point size = svc.screenSize();
                     boolean rolled = svc.tapSync(AutoRollPrefs.refreshX(this) * size.x,
-                            AutoRollPrefs.refreshY(this) * size.y, 90);
+                            AutoRollPrefs.refreshY(this) * size.y, 40);
                     if (!rolled) {
                         lastError = "chạm nút Roll bị từ chối";
                         status = "Không chạm được nút Roll — kiểm tra toạ độ";
                         updateStatus();
+                        continue;
                     }
                     rolls++;
-                    if (!sleep(refreshDelay)) break;
+                    lastRollAt = System.currentTimeMillis();
+                    lastHash = "";
+                    // Chờ khung hình đổi thay vì ngủ cố định: vòng sau sẽ thấy
+                    // hash khác và OCR ngay khi shop vẽ xong.
+                    if (!sleep(60)) break;
                 }
             }
         } finally {
@@ -319,6 +329,29 @@ public class AutoRollService extends Service {
         }
     }
 
+    /**
+     * Dấu vết nhanh của vùng ảnh: lấy mẫu thưa trên lưới, đủ để phát hiện
+     * shop đã đổi (thẻ tướng mới) mà rẻ hơn nhiều so với OCR.
+     */
+    private String signature(Bitmap bmp) {
+        StringBuilder sb = new StringBuilder(64);
+        int w = bmp.getWidth();
+        int h = bmp.getHeight();
+        int cols = 8;
+        int rows = 6;
+        for (int r = 1; r < rows; r++) {
+            int y = h * r / rows;
+            for (int c = 1; c < cols; c++) {
+                int x = w * c / cols;
+                int px = bmp.getPixel(x, y);
+                int lum = ((px >> 16 & 0xFF) * 30 + (px >> 8 & 0xFF) * 59
+                        + (px & 0xFF) * 11) / 100;
+                sb.append((char) ('a' + lum / 16));
+            }
+        }
+        return sb.toString();
+    }
+
     private static class Found {
         final String name;
         final float x;
@@ -332,126 +365,49 @@ public class AutoRollService extends Service {
     }
 
     /**
-     * Tìm tướng mục tiêu theo từng dòng OCR.
-     *
-     * <p>Toạ độ trả về là toạ độ MÀN HÌNH: ảnh crop có thể bị phóng to
-     * nên phải chia lại cho cropScale rồi cộng offsetY, nếu không sẽ chạm
-     * lệch xuống dưới/vào ô khác.</p>
+     * Tìm tướng mục tiêu trên ảnh vùng quét đã cắt (không phóng to, không offset).
+     * Toạ độ trả về là toạ độ MÀN HÌNH thật, sẵn sàng để chạm.
      */
-    private List<Found> findTargets(Text text, Set<String> targets, int offsetY,
-                                    int cropScale, Set<String> misread) {
+    private List<Found> findTargets(Text text, Set<String> targets,
+                                    int[] origin, float ratio, Set<String> misread) {
         List<Found> out = new ArrayList<>();
-        int scale = Math.max(1, cropScale);
         for (Text.TextBlock block : text.getTextBlocks()) {
-            // Không ghép text của cả block: block có thể chứa nhiều ô tướng,
-            // ghép lại sẽ tạo chuỗi khổng lồ không bao giờ khớp.
             for (Text.Line line : block.getLines()) {
                 String norm = AutoRollPrefs.normalize(line.getText());
                 if (norm.length() < 2 || norm.length() > 24) continue;
                 Rect box = line.getBoundingBox();
                 if (box == null) continue;
-                String hit = null;
-                for (String champ : targets) {
-                    String c = AutoRollPrefs.normalize(champ);
-                    if (c.isEmpty()) continue;
-                    boolean match;
-                    if (c.length() <= 3) {
-                        // Tên ngắn dễ dính số vàng/cost: chỉ nhận khi gần như trùng,
-                        // tránh "Vi" khớp nhầm trong "Viego".
-                        match = norm.equals(c)
-                                || ((norm.startsWith(c) || norm.endsWith(c))
-                                && norm.length() <= c.length() + 2);
-                    } else {
-                        match = norm.equals(c) || norm.contains(c) || fuzzyMatch(norm, c);
-                    }
-                    if (match) {
-                        hit = champ;
-                        break;
-                    }
-                }
+                String hit = matchChampion(norm, targets);
                 if (hit == null) {
                     misread.add(line.getText().trim());
                     continue;
                 }
-                float cx = box.centerX() / (float) scale;
-                float cy = box.centerY() / (float) scale + offsetY;
-                out.add(new Found(hit, cx, cy));
+                out.add(new Found(hit,
+                        origin[0] + box.centerX() / Math.max(1f, ratio),
+                        origin[1] + box.centerY() / Math.max(1f, ratio)));
             }
         }
         return out;
     }
 
-    /**
-     * Vùng shop có thể cao/thấp khác nhau tuỳ máy và tỉ lệ khung hình
-     * (khung 16:9 cũ không khớp mặc định 62–90%). Không thấy tướng nào thì
-     * tự thử mở rộng vùng quét thay vì báo "không thấy" rồi roll liên tục.
-     */
-    /** Vùng quét: cấu hình trước, rồi mở rộng nếu cấu hình hụt. */
-    private List<float[]> scanRanges(float scanTop, float scanBottom) {
-        List<float[]> out = new ArrayList<>();
-        float top = Math.min(scanTop, scanBottom);
-        float bottom = Math.max(scanTop, scanBottom);
-        out.add(new float[]{top, bottom});
-        if (top > 0.56f) out.add(new float[]{0.55f, Math.max(bottom, 0.95f)});
-        if (top > 0.46f) out.add(new float[]{0.45f, 1f});
-        return out;
-    }
-
-    private Bitmap cropAuto(Bitmap full, float scanTop, float scanBottom, int[] region) {
-        int h = full.getHeight();
-        int top = Math.round(h * Math.min(scanTop, scanBottom));
-        int bottom = Math.round(h * Math.max(scanTop, scanBottom));
-        top = Math.max(0, Math.min(top, h - 2));
-        bottom = Math.max(top + 1, Math.min(bottom, h));
-        if (bottom - top < 40) return null;
-        try {
-            Bitmap crop = Bitmap.createBitmap(full, 0, top, full.getWidth(), bottom - top);
-            int scale = crop.getWidth() < 900 ? 2 : 1;
-            if (scale > 1) {
-                Bitmap big = Bitmap.createScaledBitmap(crop,
-                        crop.getWidth() * scale, crop.getHeight() * scale, true);
-                if (big != crop) crop = big;
-            }
-            region[0] = top;
-            region[1] = scale;
-            return crop;
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    /** Tên gần đúng đọc được, để hiện chẩn đoán khi không khớp tướng nào. */
-    private String bestGuess(String raw) {
-        String flat = raw == null ? "" : raw.replace('\n', ' ').trim();
-        if (flat.isEmpty()) return "(trống)";
-        return flat.length() > 80 ? flat.substring(0, 80) + "…" : flat;
-    }
-
-    /** So khớp sai 1 ký tự cho tên ≥5 ký tự: "KaiSa"/"Kai'Sa", "Braum"/"Braun". */
-    private static boolean fuzzyMatch(String a, String b) {
-        if (a.equals(b)) return true;
-        if (b.length() < 5) return false;
-        if (a.startsWith(b) || a.endsWith(b) || b.startsWith(a) && a.length() >= b.length() - 1) {
-            return Math.abs(a.length() - b.length()) <= 3;
-        }
-        if (Math.abs(a.length() - b.length()) > 2) return false;
-        int i = 0, j = 0, diff = 0;
-        while (i < a.length() && j < b.length()) {
-            if (a.charAt(i) == b.charAt(j)) {
-                i++;
-                j++;
+    /** So khớp một dòng đã chuẩn hoá với danh sách tướng đã chọn. */
+    private String matchChampion(String norm, Set<String> targets) {
+        for (String champ : targets) {
+            String c = AutoRollPrefs.normalize(champ);
+            if (c.isEmpty()) continue;
+            boolean match;
+            if (c.length() <= 3) {
+                // Tên ngắn dễ dính số vàng/cost: chỉ nhận khi gần như trùng,
+                // tránh "Vi" khớp nhầm trong "Viego".
+                match = norm.equals(c)
+                        || ((norm.startsWith(c) || norm.endsWith(c))
+                        && norm.length() <= c.length() + 2);
             } else {
-                diff++;
-                if (diff > 1) return false;
-                if (a.length() > b.length()) i++;
-                else if (b.length() > a.length()) j++;
-                else {
-                    i++;
-                    j++;
-                }
+                match = norm.equals(c) || norm.contains(c) || fuzzyMatch(norm, c);
             }
+            if (match) return champ;
         }
-        return diff + (a.length() - i) + (b.length() - j) <= 1;
+        return null;
     }
 
     private Text recognize(Bitmap bitmap) {
@@ -469,7 +425,7 @@ public class AutoRollService extends Service {
             return null;
         }
         try {
-            if (!latch.await(8000, TimeUnit.MILLISECONDS)) return null;
+            if (!latch.await(3000, TimeUnit.MILLISECONDS)) return null;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return null;

@@ -27,6 +27,8 @@ public final class AutoRollPrefs {
     private static final String K_STOP_AFTER_BUY = "stop_after_buy";
     private static final String K_SCAN_TOP = "scan_top";
     private static final String K_SCAN_BOTTOM = "scan_bottom";
+    private static final String K_SCAN_LEFT = "scan_left";
+    private static final String K_SCAN_RIGHT = "scan_right";
 
     private AutoRollPrefs() {
     }
@@ -76,16 +78,46 @@ public final class AutoRollPrefs {
         return p(ctx).getInt(K_MAX_ROLLS, 0);
     }
 
+    /** Độ trễ tối thiểu giữa 2 lần roll; mặc định 250ms để roll nhanh. */
     public static long refreshDelay(Context ctx) {
-        return p(ctx).getLong(K_REFRESH_DELAY, 700);
+        return p(ctx).getLong(K_REFRESH_DELAY, 250);
     }
 
     public static long buyDelay(Context ctx) {
-        return p(ctx).getLong(K_BUY_DELAY, 350);
+        return p(ctx).getLong(K_BUY_DELAY, 180);
     }
 
     public static boolean stopAfterBuy(Context ctx) {
         return p(ctx).getBoolean(K_STOP_AFTER_BUY, true);
+    }
+
+    public static float scanLeft(Context ctx) {
+        return p(ctx).getFloat(K_SCAN_LEFT, 0f);
+    }
+
+    public static float scanRight(Context ctx) {
+        return p(ctx).getFloat(K_SCAN_RIGHT, 1f);
+    }
+
+    /** Vùng quét dạng {left, top, right, bottom} theo tỉ lệ 0..1. */
+    public static float[] scanRect(Context ctx) {
+        return new float[]{scanLeft(ctx), scanTop(ctx), scanRight(ctx), scanBottom(ctx)};
+    }
+
+    /** Lưu vùng quét kéo tay; tự đảo/giới hạn để luôn hợp lệ. */
+    public static void saveScanRect(Context ctx, float left, float top, float right, float bottom) {
+        float l = MacroAction.clamp01(Math.min(left, right));
+        float r = MacroAction.clamp01(Math.max(left, right));
+        float t = MacroAction.clamp01(Math.min(top, bottom));
+        float b = MacroAction.clamp01(Math.max(top, bottom));
+        if (r - l < 0.05f) r = Math.min(1f, l + 0.05f);
+        if (b - t < 0.03f) b = Math.min(1f, t + 0.03f);
+        p(ctx).edit()
+                .putFloat(K_SCAN_LEFT, l)
+                .putFloat(K_SCAN_RIGHT, r)
+                .putFloat(K_SCAN_TOP, t)
+                .putFloat(K_SCAN_BOTTOM, b)
+                .apply();
     }
 
     public static float scanTop(Context ctx) {

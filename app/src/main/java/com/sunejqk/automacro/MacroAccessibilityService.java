@@ -380,6 +380,16 @@ public class MacroAccessibilityService extends AccessibilityService {
                 collapseFloatingMenu();
                 startAutoRoll();
             });
+            addMenuButton("✥ Đổi vùng quét (kéo khung)", v -> {
+                collapseFloatingMenu();
+                Intent i = new Intent(this, ScanAreaActivity.class);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try {
+                    startActivity(i);
+                } catch (Exception e) {
+                    toastShort("Không mở được màn hình chọn vùng");
+                }
+            });
             addMenuButton("👁 Vùng quét Auto Roll", v -> {
                 collapseFloatingMenu();
                 if (scanOverlayView != null) {
@@ -809,12 +819,24 @@ public class MacroAccessibilityService extends AccessibilityService {
      * để người dùng đối chiếu toạ độ với shop thay vì đoán.
      */
     public void showScanArea(float topPct, float bottomPct) {
+        float[] r = AutoRollPrefs.scanRect(this);
+        // Tham số chỉ là gợi ý khi chưa từng chọn tay (left = right = 0).
+        if (r[2] - r[0] < 0.02f) {
+            r = new float[]{0f, topPct, 1f, bottomPct};
+        }
+        showScanRect(r[0], r[1], r[2], r[3]);
+    }
+
+    /** Khoanh đúng hình chữ nhật vùng quét (tỉ lệ 0..1) lên trên game. */
+    public void showScanRect(float left, float top, float right, float bottom) {
         main.post(() -> {
             if (wm == null) return;
             hideScanAreaSync();
             Point size = screenSize();
-            int top = Math.round(size.y * Math.min(topPct, bottomPct));
-            int bottom = Math.round(size.y * Math.max(topPct, bottomPct));
+            int l = Math.round(size.x * Math.min(left, right));
+            int rr = Math.round(size.x * Math.max(left, right));
+            int t = Math.round(size.y * Math.min(top, bottom));
+            int b = Math.round(size.y * Math.max(top, bottom));
 
             LinearLayout box = new LinearLayout(this);
             box.setOrientation(LinearLayout.VERTICAL);
@@ -825,8 +847,9 @@ public class MacroAccessibilityService extends AccessibilityService {
             box.setBackground(bg);
 
             TextView label = new TextView(this);
-            label.setText(String.format(Locale.US, "VÙNG OCR  %.0f%% – %.0f%%",
-                    Math.min(topPct, bottomPct) * 100, Math.max(topPct, bottomPct) * 100));
+            label.setText(String.format(Locale.US, "VÙNG OCR  %.0f,%.0f%% → %.0f,%.0f%%",
+                    Math.min(left, right) * 100, Math.min(top, bottom) * 100,
+                    Math.max(left, right) * 100, Math.max(top, bottom) * 100));
             label.setTextColor(Color.WHITE);
             label.setTextSize(12);
             label.setBackgroundColor(0xCCFF3D00);
@@ -834,10 +857,14 @@ public class MacroAccessibilityService extends AccessibilityService {
             box.addView(label);
 
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    Math.max(dp(40), bottom - top));
-            lp.gravity = Gravity.TOP;
-            lp.topMargin = top;
+                    Math.max(dp(60), rr - l),
+                    Math.max(dp(40), b - t));
+            lp.gravity = Gravity.TOP | Gravity.START;
+            lp.topMargin = t;
+            lp.leftMargin = l;
+
+            FrameLayout holder = new FrameLayout(this);
+            holder.addView(box, lp);
 
             WindowManager.LayoutParams wlp = overlayParams();
             wlp.width = WindowManager.LayoutParams.MATCH_PARENT;
@@ -845,8 +872,8 @@ public class MacroAccessibilityService extends AccessibilityService {
             wlp.gravity = Gravity.TOP;
             wlp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
             try {
-                wm.addView(box, wlp);
-                scanOverlayView = box;
+                wm.addView(holder, wlp);
+                scanOverlayView = holder;
             } catch (Exception ignored) {
             }
         });
@@ -1068,16 +1095,18 @@ public class MacroAccessibilityService extends AccessibilityService {
      * Pictures/AutoMacro, để người dùng mở ảnh đối chiếu với text OCR.
      * Trả về đường dẫn file, hoặc null nếu không chụp/lưu được.
      */
-    public String saveScanCrop(float topPct, float bottomPct) {
+    public String saveScanCrop(float left, float topPct, float right, float bottomPct) {
         Bitmap full = screenshotSync();
         if (full == null) return null;
         Bitmap crop = null;
         try {
-            int top = Math.round(full.getHeight() * Math.min(topPct, bottomPct));
-            int bottom = Math.round(full.getHeight() * Math.max(topPct, bottomPct));
-            top = Math.max(0, Math.min(top, full.getHeight() - 2));
-            bottom = Math.max(top + 1, Math.min(bottom, full.getHeight()));
-            crop = Bitmap.createBitmap(full, 0, top, full.getWidth(), bottom - top);
+            int w = full.getWidth();
+            int h = full.getHeight();
+            int l = Math.max(0, Math.min(Math.round(w * Math.min(left, right)), w - 2));
+            int r = Math.max(l + 1, Math.min(Math.round(w * Math.max(left, right)), w));
+            int top = Math.max(0, Math.min(Math.round(h * Math.min(topPct, bottomPct)), h - 2));
+            int bottom = Math.max(top + 1, Math.min(Math.round(h * Math.max(topPct, bottomPct)), h));
+            crop = Bitmap.createBitmap(full, l, top, r - l, bottom - top);
             String name = "scan-"
                     + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
                     .format(new java.util.Date()) + ".png";
@@ -1121,6 +1150,56 @@ public class MacroAccessibilityService extends AccessibilityService {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /**
+     * Chụp màn hình và cắt đúng vùng quét (tỉ lệ 0..1) trong một lần,
+     * trả ảnh đã cắt để đưa thẳng vào OCR — nhanh hơn chụp rồi cắt ngoài.
+     */
+    public Bitmap captureRegion(float left, float top, float right, float bottom) {
+        Bitmap full = screenshotSync();
+        if (full == null) return null;
+        int w = full.getWidth();
+        int h = full.getHeight();
+        try {
+            int l = Math.round(w * Math.max(0f, Math.min(left, right)));
+            int r = Math.round(w * Math.min(1f, Math.max(left, right)));
+            int t = Math.round(h * Math.max(0f, Math.min(top, bottom)));
+            int b = Math.round(h * Math.min(1f, Math.max(top, bottom)));
+            l = Math.max(0, Math.min(l, w - 16));
+            r = Math.max(l + 16, Math.min(r, w));
+            t = Math.max(0, Math.min(t, h - 16));
+            b = Math.max(t + 16, Math.min(b, h));
+            lastScanRect[0] = l;
+            lastScanRect[1] = t;
+            lastScanWidth = r - l;
+            Bitmap crop = Bitmap.createBitmap(full, l, t, r - l, b - t);
+            // Chỉ phóng to khi vùng quá nhỏ (chữ không đọc được); phóng to
+            // làm OCR chậm hơn nên tránh lạm dụng.
+            if (crop.getWidth() < 720) {
+                Bitmap big = Bitmap.createScaledBitmap(crop, crop.getWidth() * 2,
+                        crop.getHeight() * 2, true);
+                if (big != crop) crop = big;
+            }
+            return crop;
+        } catch (Exception e) {
+            return null;
+        } finally {
+            full.recycle();
+        }
+    }
+
+    /** Góc trên-trái (pixel) của vùng vừa cắt bằng {@link #captureRegion}. */
+    public int[] lastScanRect() {
+        return lastScanRect.clone();
+    }
+
+    private final int[] lastScanRect = new int[2];
+    private int lastScanWidth = 1;
+
+    /** Chiều rộng vùng cắt trước khi phóng to (để quy đổi toạ độ OCR). */
+    public int lastScanWidth() {
+        return Math.max(1, lastScanWidth);
     }
 
     public Point screenSize() {
