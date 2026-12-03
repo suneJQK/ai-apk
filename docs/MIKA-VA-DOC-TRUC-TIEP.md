@@ -115,3 +115,65 @@ Dù TFT không cho, một số app khác (kể cả các app shop/giả lập) l
 
 Với TFT bạn sẽ thấy thông báo **không** cho đọc trực tiếp, và Auto Roll sẽ dùng OCR.
 Đó là kết quả đúng theo thiết kế của game, không phải lỗi app.
+
+
+## 5. Shizuku có cải thiện được gì?
+
+Shizuku chạy code của app với **uid shell (2000)** qua app_process. Đó là quyền của
+`adb shell`, rất khác với root: đọc được `dumpsys`, `settings`, `pm`, `am`, `input`,
+`screencap`, và gọi `InputManager.injectInputEvent` (permission INJECT_EVENTS).
+
+Đối chiếu với 4 khâu của AutoMacro cho TFT:
+
+| Khâu | Hiện tại | Shizuku giúp được? | Kết luận |
+| --- | --- | --- | --- |
+| Đọc màn hình | MediaProjection một stream 60 fps | `screencap` (SurfaceFlinger) ~75 ms cho **một** ảnh, và mỗi lần là một process mới | **Không.** Chậm hơn hẳn stream liên tục |
+| Chạm | `dispatchGesture` ~30–60 ms | `injectInputEvent` 1–3 ms, **không phát ACTION_CANCEL** lên cử chỉ khác | **Có, nhưng chỉ ~20–40 ms/cú** |
+| Giữ app sống | Foreground service + WakeLock | Ngắm/kill process khác, `am` | Không cần |
+| Tự bật trợ năng | Người dùng bật tay | `settings put secure enabled_accessibility_services` | Tiện, không nhanh hơn |
+| Tắt tối ưu pin | Người dùng tự tắt | `cmd deviceidle whitelist` | Tiện |
+| Chọn vùng quét | Kéo khung | Không liên quan | — |
+| Đọc tên tướng | OCR ML Kit | Không. Shizuku không đọc được pixel của game Unity | — |
+
+### Vì sao Shizuku không làm app nhanh hơn đáng kể
+
+Tổng độ trễ một lần mua hiện tại:
+
+```
+chờ khung ổn định    ~40 ms
+OCR 2 nửa song song  ~70–150 ms   ← lớn nhất
+chạm mua             ~30–60 ms    ← Shizuku cắt còn ~1–3 ms
+cộng lại             ~140–250 ms
+```
+
+Shizuku chỉ chạm được vào khâu thứ ba. Ngay cả khi về lý thuyết bằng 0, tổng vẫn
+còn ~110–190 ms vì **OCR là giới hạn thật**. Đổi lại người dùng phải cài thêm app,
+bật gỡ lỗi Wi-Fi, cấp quyền, và **chạy lại Shizuku sau mỗi lần khởi động máy**.
+
+### Lợi ích thật sự của Shizuku (nếu vẫn muốn thêm)
+
+1. **Mua bằng một chạm thật 1–3 ms** thay cho gesture 30–60 ms.
+2. **Không phát ACTION_CANCEL** — mọi cử chỉ đang chạm khác không bị huỷ, hữu ích khi
+   app tự chạm trong lúc người chơi đang kéo thả.
+3. Bật trợ năng / whitelist pin tự động, đỡ phải hướng dẫn thủ công.
+4. Đọc `dumpsys window` để biết chắc cửa sổ nào đang ở trên (tránh chạm khi shop đã
+   đóng).
+
+### Cùng công sức đó nên làm gì trước
+
+1. **Thu nhỏ dải tên trước khi OCR** — cắt đúng vùng chữ, giảm ~30–40% thời gian OCR.
+2. **Mua bằng cây giao diện khi có** — đã có, đường này ~0 ms.
+3. **Bỏ chờ callback sau mỗi cú chạm** — đã làm ở bản này (giữ ngón 90 → 40 ms).
+
+### Rủi ro
+
+Tự động hoá bằng `injectInputEvent` trông y như thao tác tay nên khó bị phát hiện hơn
+`dispatchGesture` — nhưng **vẫn vi phạm điều khoản của Riot** nếu dùng để tự động
+trong trận. Việc này không làm app "an toàn" hơn về mặt tài khoản.
+
+### Nếu vẫn muốn
+
+Cần thêm: dependency `dev.rikka.shizuku:api` + `provider`, một `IShellService.aidl`, class
+user service gọi `InputManager.injectInputEvent` qua reflection, và một toggle "Dùng
+Shizuku (nhanh)" với fallback về `dispatchGesture`. Khoảng 1 ngày công, đổi lại ~20–40 ms
+mỗi lần mua và phụ thuộc thêm một app ngoài.
