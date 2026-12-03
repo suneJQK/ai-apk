@@ -150,3 +150,61 @@ ngang → chạm lệch xuống dưới), và mặc định nghỉ sau mua giả
 | Roll mà shop không đổi | sai toạ độ nút Roll | pick lại toạ độ nút Roll |
 
 Không có OCR nào đúng 100%: chữ nhỏ, hiệu ứng, nền sáng, ngôn ngữ đều ảnh hưởng. Vì vậy màn hình chẩn đoán là phần bắt buộc để chỉnh theo máy.
+
+
+## 7. Shizuku (tuỳ chọn) và nhận diện ảnh
+
+Bản 1.1 thêm hai khối chức năng lớn.
+
+### 7.1 Shizuku — chạm nhanh 1–3 ms
+
+`ShizukuShell` chạy `ShellService` trong tiến trình Shizuku (uid shell 2000) qua
+`Shizuku.bindUserService`. Trong đó `InputManager.injectInputEvent` được gọi bằng
+reflection (API ẩn, chỉ uid shell/root gọi được).
+
+| | Trợ năng (`dispatchGesture`) | Shizuku (`injectInputEvent`) |
+| --- | --- | --- |
+| Độ trễ | 30–60 ms | 1–3 ms |
+| Huỷ cử chỉ khác đang chạm | **Có** (ACTION_CANCEL) | Không |
+| Cần cài thêm | Không | Shizuku + gỡ lỗi không dây |
+| Sau khi khởi động máy | Tự bật | Phải bật lại Shizuku |
+
+Mọi chỗ gọi đều fallback: `ShizukuShell.smartTap()` thử Shizuku trước, không được
+thì gọi `tapSync`. Thiếu Shizuku app vẫn chạy đủ chức năng, chỉ chậm hơn.
+
+### 7.2 Nhận diện ảnh (template matching)
+
+`ImageMatch.find()` so mẫu điểm ảnh chứ không so từng pixel:
+
+- lấy tối đa 34×34 điểm rải đều trên mẫu,
+- so độ lệch màu **sau khi trừ độ sáng trung bình** → chịu được nền sáng/tối khác,
+- quét thô với `stride` rồi tinh chỉnh ±stride quanh điểm tốt nhất,
+- trả điểm tin cậy 0..1; ngưỡng mặc định 0.86.
+
+Chi phí: mẫu 40×40, vùng 1200×600, stride 2 → ~150k phép so → **10–25 ms**.
+
+Bốn loại bước macro mới:
+
+| Bước | Việc làm |
+| --- | --- |
+| 🔍 Chạm vào ảnh | Dò mẫu tới khi thấy (hoặc hết `waitMs`) rồi chạm đúng tâm mẫu |
+| ⏳ Chờ ảnh xuất hiện | Chỉ chờ, dùng để đồng bộ "màn hình đã tải xong" |
+| 🔍 Chạm ảnh nếu có | Thấy thì chạm, không thấy thì bỏ qua bước |
+| 🎨 Chạm theo màu | Tìm điểm ảnh đúng màu trong vùng chỉ định |
+
+Ưu điểm so với toạ độ cứng: đổi máy, đổi độ phân giải, đổi ngôn ngữ UI đều không
+phải chỉnh lại macro — miễn chi tiết mẫu còn giống.
+
+### 7.3 Cắt ảnh mẫu
+
+`CropActivity` chụp màn hình hiện tại (từ luồng MediaProjection, hoặc ảnh chụp trợ
+năng) để kéo khung chọn; cũng nhận ảnh từ thư viện. Mẫu lưu thành PNG trong bộ nhớ
+riêng (`TemplateStore`), kèm tên hiển thị.
+
+Khi cắt nên chọn:
+
+- ✅ icon, chữ cố định, viền nút, logo
+- ❌ vùng có số (vàng, máu), thanh tiến trình, hiệu ứng động, nền trong suốt
+
+Mẫu nhỏ quá (< 20×20) dễ khớp nhầm; lớn quá thì chậm và dễ lệch khi UI đổi.
+Khoảng tốt nhất: **30×30 đến 160×160**.
