@@ -24,6 +24,40 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    /**
+     * Bốn biến thể để tìm ra thẻ nào trong manifest làm HyperOS 3/4 từ chối
+     * cài ("problem parsing the package (33)"). Mỗi biến thể bỏ đúng một thẻ
+     * so với bản 1.0.0 vốn cài được:
+     *
+     *  A  = không provider, không meta-data Shizuku      (nghi phạm chính)
+     *  B  = có provider + meta-data                      (giống 1.2.0)
+     *  C  = có provider, không meta-data                 (tách riêng meta)
+     *  D  = có provider, có meta, KHÔNG có quyền API_V23 (tách riêng quyền)
+     */
+    flavorDimensions += "manifest"
+    productFlavors {
+        aNoProv {
+            dimension "manifest"
+            applicationIdSuffix = ".tA"
+            versionNameSuffix = "-A"
+        }
+        bProv {
+            dimension "manifest"
+            applicationIdSuffix = ".tB"
+            versionNameSuffix = "-B"
+        }
+        cProvNoMeta {
+            dimension "manifest"
+            applicationIdSuffix = ".tC"
+            versionNameSuffix = "-C"
+        }
+        dNoPerm {
+            dimension "manifest"
+            applicationIdSuffix = ".tD"
+            versionNameSuffix = "-D"
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled = false
