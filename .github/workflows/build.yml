@@ -38,7 +38,25 @@ jobs:
           fi
 
       - name: Build debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+        run: |
+          set +e
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace > build.log 2>&1
+          code=$?
+          tail -120 build.log
+          exit $code
+
+      - name: Report build log on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "Build failed on $GITHUB_SHA"
+            echo '```'
+            tail -200 build.log
+            echo '```'
+          } > comment.txt
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments" -F body=@comment.txt || true
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
