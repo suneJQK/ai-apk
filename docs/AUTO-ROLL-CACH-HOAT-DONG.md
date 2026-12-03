@@ -332,3 +332,67 @@ nếu `authorities`, `multiprocess`, `exported` hoặc `permission` sai. Một e
 | Rủi ro lúc khởi động | Không | Có, nếu provider lỗi |
 
 Vì rủi ro nằm ở provider, việc bọc nó là bắt buộc — không phải tuỳ chọn.
+
+---
+
+## 11. Ba đường chạm và cách chọn (bản 1.2.2)
+
+App tự chọn đường nhanh nhất đang sẵn sàng, người dùng chỉ cần **một** trong ba:
+
+| Đường | Độ trễ/cú | Cần gì | Ghi chú |
+| --- | --- | --- | --- |
+| **Root** | 1–2 ms | Máy đã root (Magisk/KernelSU/APatch) | Không cần app phụ, nhanh nhất |
+| **Shizuku** | 1–3 ms | Cài Shizuku + bật gỡ lỗi không dây | Không cần root |
+| **Trợ năng** | 30–60 ms | Bật dịch vụ trợ năng | Luôn có, là đường dự phòng |
+
+Thứ tự ưu tiên trong `RootShell.tapAny()`: **root → Shizuku → trợ năng**. Mỗi cú
+chạm chỉ thử đường kế tiếp khi đường trước trả về lỗi, nên không cộng dồn độ trễ.
+
+### Root hoạt động thế nào
+
+`InputManager.injectInputEvent` chỉ cho uid shell (2000) hoặc root gọi. App không
+thể tự gọi, và `su -c input tap x y` cho từng cú chạm tốn 150–400 ms vì phải khởi
+tạo tiến trình mới mỗi lần. Vì vậy bản 1.2.2:
+
+1. Gom các `classes*.dex` của chính APK thành một jar trong cache (đủ mọi dex —
+   bản này có 3 dex vì ML Kit + Shizuku vượt giới hạn 64K phương thức).
+2. `su` chép jar sang `/data/local/tmp` rồi chạy **một** tiến trình
+   `app_process ... com.sunejqk.automacro.ShellMain` giữ nguyên cho cả phiên.
+3. Giao tiếp qua stdin/stdout: `TAP x y ms`, `SWIPE ...`, `EXEC ...`, `PING`, `QUIT`.
+   Mỗi cú chạm chỉ còn đúng chi phí inject.
+
+`ShellMain` dùng lại đúng logic reflection của `ShellService` (lấy
+`IInputManager$Stub.asInterface(ServiceManager.getService("input"))`, gọi
+`injectInputEvent(event, 0)` với `MODE_ASYNC`). Danh sách lệnh `EXEC` bị giới hạn
+giống hệt bản Shizuku (`settings`, `cmd`, `dumpsys`, `wm`, `am`, `pm`, `input`,
+`getprop`, `id`) để không mở rộng quyền ngoài ý muốn.
+
+Không chạy được root thì `RootShell.isReady()` chỉ là `false` — không exception,
+không ảnh hưởng khởi động. Đây là lý do toàn bộ lớp này bọc `catch (Throwable)`.
+
+## 12. Các thay đổi giảm độ trễ ở vòng Auto Roll (1.2.2)
+
+Thứ tự từ chỗ tốn nhiều nhất:
+
+1. **Bỏ OCR lặp lại khi shop không đổi.** Trước: mỗi vòng đều OCR dù vùng quét y
+   nguyên (~80–200 ms lãng phí). Nay: `ScreenStream.probe()` đọc 320 điểm ảnh
+   (~1 ms, 0 cấp phát) rồi so hash 64-bit; khác mới OCR, giống thì dùng lại kết quả
+   trong đệm. Vòng lặp khi shop đứng yên giảm từ ~100 ms xuống ~1–3 ms.
+2. **Chép pixel bằng khối native.** `grab()` cũ đọc từng byte bằng
+   `ByteBuffer.get()` cho mỗi kênh — 3 lệnh gọi/pixel, cỡ 3–4 triệu lệnh cho một
+   khung 1600×300. Nay `readRegion()` chép nguyên khối (`ByteBuffer` cắt đúng dòng)
+   rồi `Bitmap.copyPixelsFromBuffer()` để phần native làm việc.
+3. **Không hỏi cây giao diện mỗi vòng.** `readScreenLabels()` phải chờ main thread
+   dựng danh sách node (20–80 ms) và trên TFT (Unity) gần như luôn rỗng. Nay chỉ
+   chạy khi người dùng bật `AutoRollPrefs.useUiTree`.
+4. **Một khung cho ba việc.** `snapshot()` trả cùng lúc bitmap + hash + độ sáng;
+   trước đây ba lần lấy khung riêng có thể rơi vào ba khung khác nhau.
+5. **Né khung chuyển cảnh** bằng độ sáng trung bình (<10 hoặc >248 và vẫn đang
+   đổi) — không OCR trên khung đang fade.
+6. **Hash `long` thay `String`** — hết cấp phát chuỗi 200 ký tự mỗi vòng (rác GC ở
+   50 vòng/giây), so sánh còn một phép `==`.
+7. **Chờ ngắn lại**: ổn định 24 ms (trước 40), poll 8–10 ms (trước 15–20), và chỉ
+   chờ phần còn thiếu của `buyDelay`/`refreshDelay` sau khi trừ thời gian đã đọc.
+
+Điều kiện để hưởng lợi: **phải bật Luồng màn hình**. Không có nó app rơi về
+`takeScreenshot` (250–500 ms/lần) và các tối ưu trên gần như vô nghĩa.
