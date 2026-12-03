@@ -396,3 +396,36 @@ Thứ tự từ chỗ tốn nhiều nhất:
 
 Điều kiện để hưởng lợi: **phải bật Luồng màn hình**. Không có nó app rơi về
 `takeScreenshot` (250–500 ms/lần) và các tối ưu trên gần như vô nghĩa.
+
+## 13. Quy trình mua/roll (bản 1.2.4)
+
+Quy tắc người dùng đặt ra: **chỉ bấm Đổi lại khi hàng hiện tại không còn tướng
+mục tiêu nào chưa mua.** Bản 1.2.4 làm đúng thứ tự đó và không có đường tắt nào
+được roll:
+
+```
+1. KIỂM TRA hàng  →  đọc vùng quét (có đệm, chưa đổi thì không OCR lại)
+2. CÓ tướng?      →  MUA HẾT (buyAll), rồi quay lại bước 1. KHÔNG BAO GIỜ roll.
+3. KHÔNG có?      →  ĐỌC LẠI trên khung MỚI (readFreshRow) để xác nhận
+4. Vẫn không có?  →  ROLL (rollOnce) → chờ shop vẽ → quay lại bước 1
+```
+
+### Bốn quy tắc chống roll đè
+
+1. **Đọc trượt ≠ hàng trống.** Nếu OCR lỗi hoặc không lấy được khung, hàm trả
+   `null` và vòng lặp **không** roll — nó chờ rồi đọc lại. Trước đây chỗ này
+   coi "không đọc được" là "không có tướng" nên dễ roll oan.
+2. **Xác nhận hai lần trên hai khung khác nhau.** Lần thứ hai là
+   `readFreshRow()` trên ảnh mới, không dùng kết quả đệm.
+3. **Mua thất bại thì DỪNG, không roll.** `buyAll()` kiểm tra: nếu ô vừa chạm
+   vẫn còn tướng trong lần đọc lại (hết vàng, hết ô trống trên bàn cờ) thì trả
+   `false`, vòng lặp dừng với thông báo rõ. Đây chính là trường hợp "thấy tướng
+   xong app đi roll mất nó" mà bạn gặp trước đây.
+4. **Chống chạm trùng.** Mỗi ô đã mua được ghi toạ độ; OCR còn đọc thấy tên cũ
+   trong lúc chữ chưa mờ thì cũng không chạm lại (`nearAny`, bán kính 40 px).
+
+### Mua nhiều tướng cùng lúc
+
+`buyAll()` chạy vòng: chạm ô đầu chưa mua → đọc lại → nếu còn ô khác thì chạm
+tiếp. Hàng TFT có thể có 2–3 tướng mục tiêu cùng lúc, kể cả trùng tên ở hai ô
+khác nhau; bản trước chỉ mua một ô rồi quay ra roll.
