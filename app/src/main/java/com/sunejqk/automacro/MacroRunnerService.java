@@ -138,6 +138,10 @@ public class MacroRunnerService extends Service {
             toast("Chưa bật trợ năng AutoMacro — mở app AutoMacro để cấp quyền");
             status = "Chưa bật trợ năng";
             updateNotification();
+            main.postDelayed(() -> {
+                stopForeground(false);
+                stopSelf();
+            }, 1500);
             return;
         }
         MacroAccessibilityService svc = MacroAccessibilityService.get();
@@ -178,6 +182,7 @@ public class MacroRunnerService extends Service {
             MacroAccessibilityService svc = MacroAccessibilityService.get();
             if (svc != null) {
                 svc.updateController(stopRequested ? "Đã dừng" : "Hoàn tất", false, false);
+                main.postDelayed(svc::hideController, 1500);
             }
             status = stopRequested ? "Đã dừng" : "Hoàn tất";
             updateNotification();

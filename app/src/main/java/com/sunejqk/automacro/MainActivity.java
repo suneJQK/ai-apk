@@ -126,6 +126,10 @@ public class MainActivity extends Activity {
     }
 
     private void runMacro(Macro m) {
+        if (MacroRunnerService.isRunning()) {
+            Toast.makeText(this, "Đang có macro chạy — bấm Dừng trước", Toast.LENGTH_SHORT).show();
+            return;
+        }
         if (!isAccessibilityEnabled()) {
             new AlertDialog.Builder(this)
                     .setTitle("Cần bật trợ năng")
