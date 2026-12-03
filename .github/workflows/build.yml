@@ -96,13 +96,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          TAG=v1.0.0
+          TAG=v1.1.0
           APK=dist/AutoMacro-v1.0-debug.apk
           if ! gh release view "$TAG" > /dev/null 2>&1; then
             gh release create "$TAG" \
-              --title "AutoMacro $TAG" \
+              --title "AutoMacro Pro $TAG — Shizuku + Nhận diện ảnh" \
               --target "$GITHUB_SHA" \
-              --notes "AutoMacro cho Android: macro mở app/chạm/vuốt/chờ, bảng điều khiển nổi, chọn toạ độ, Auto Roll TFT bằng OCR. Cài đặt: tải APK bên dưới, mở trên điện thoại và cho phép cài từ nguồn không xác định. Bật dịch vụ trợ năng AutoMacro trước khi chạy. Auto Roll cần Android 11+."
+              --notes "Bản Pro 1.1: Shizuku (chạm 1-3 ms thay vì 30-60 ms), nhận diện ảnh (chạm vào ảnh, chờ ảnh xuất hiện, chạm theo màu), cắt ảnh mẫu, giao diện mới, Auto Roll dùng được Shizuku. Cài: bật Dịch vụ trợ năng (bắt buộc); khuyến nghị cài Shizuku + bật Gỡ lỗi không dây rồi bấm Kết nối trong app; khuyến nghị bật Luồng màn hình. Tự động hoá game online có thể vi phạm điều khoản và bị khoá tài khoản."
           fi
           gh release upload "$TAG" "$APK" --clobber
           echo "Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
