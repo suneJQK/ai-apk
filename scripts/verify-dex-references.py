@@ -129,6 +129,9 @@ REQUIRED = [
     "Lmoe/shizuku/server/IRemoteProcess;",
     # Lớp của app: nếu mất là build sai cấu hình hoặc R8 đã lọc nhầm.
     "Lcom/sunejqk/automacro/ShellService;",
+    # Chạy bằng app_process dưới su: thiếu là bản root không bao giờ bật được.
+    "Lcom/sunejqk/automacro/ShellMain;",
+    "Lcom/sunejqk/automacro/RootShell;",
     "Lcom/sunejqk/automacro/IShellService$Stub;",
     "Lcom/sunejqk/automacro/ShizukuShell$SafeProvider;",
     "Lcom/sunejqk/automacro/App;",

@@ -43,7 +43,7 @@ jobs:
       - name: Build debug APK
         run: |
           set +e
-          ./gradlew :app:assembleANoProvDebug :app:assembleBProvDebug :app:assembleCProvNoMetaDebug :app:assembleDNoPermDebug --no-daemon --stacktrace > build.log 2>&1
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace > build.log 2>&1
           code=$?
           tail -120 build.log
           if [ $code -ne 0 ]; then
@@ -75,22 +75,13 @@ jobs:
           (
             set -ex
             mkdir -p dist
-            cp app/build/outputs/apk/aNoProv/debug/app-aNoProv-debug.apk   dist/AutoMacro-A.apk
-            cp app/build/outputs/apk/bProv/debug/app-bProv-debug.apk       dist/AutoMacro-B.apk
-            cp app/build/outputs/apk/cProvNoMeta/debug/app-cProvNoMeta-debug.apk dist/AutoMacro-C.apk
-            cp app/build/outputs/apk/dNoPerm/debug/app-dNoPerm-debug.apk  dist/AutoMacro-D.apk
-            # Bản chính = A (không provider) cho tới khi biết chắc thẻ nào gây lỗi.
-            cp dist/AutoMacro-A.apk dist/AutoMacro-v1.0-debug.apk   # bản chính = A
+            cp app/build/outputs/apk/debug/app-debug.apk dist/AutoMacro-v1.0-debug.apk
             echo "--- kiểm tra layout + dex ---"
             python3 scripts/check-layouts.py
-            python3 scripts/verify-dex-references.py dist/AutoMacro-B.apk
-            for f in dist/AutoMacro-[ABCD].apk; do
-              echo "== $f =="
-              python3 scripts/axml-dump.py "$f" --tags | grep -E "provider|meta-data|API_V23" || echo "   (không có provider/meta/quyền Shizuku)"
-            done
+            python3 scripts/verify-dex-references.py dist/AutoMacro-v1.0-debug.apk
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add -f dist/AutoMacro-A.apk dist/AutoMacro-B.apk dist/AutoMacro-C.apk dist/AutoMacro-D.apk dist/AutoMacro-v1.0-debug.apk
+            git add -f dist/AutoMacro-v1.0-debug.apk
             git commit -m "CI: add built APK [skip ci]"
             git push origin "HEAD:$GITHUB_REF_NAME"
           ) > commit.log 2>&1
@@ -110,7 +101,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          TAG=v1.2.1-bisect
+          TAG=v1.2.2
           APK=dist/AutoMacro-v1.0-debug.apk
           if ! gh release view "$TAG" > /dev/null 2>&1; then
             gh release create "$TAG" \
@@ -119,12 +110,12 @@ jobs:
               --notes "Bản Pro 1.1: Shizuku (chạm 1-3 ms thay vì 30-60 ms), nhận diện ảnh (chạm vào ảnh, chờ ảnh xuất hiện, chạm theo màu), cắt ảnh mẫu, giao diện mới, Auto Roll dùng được Shizuku. Cài: bật Dịch vụ trợ năng (bắt buộc); khuyến nghị cài Shizuku + bật Gỡ lỗi không dây rồi bấm Kết nối trong app; khuyến nghị bật Luồng màn hình. Tự động hoá game online có thể vi phạm điều khoản và bị khoá tài khoản."
           fi
           # A là bản chính (không thẻ Shizuku) — cài được hay không sẽ chỉ ra thủ phạm.
-          gh release upload "$TAG" "$APK" dist/AutoMacro-A.apk dist/AutoMacro-B.apk dist/AutoMacro-C.apk dist/AutoMacro-D.apk --clobber
+          gh release upload "$TAG" "$APK" --clobber
           echo "Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: AutoMacro-debug-apk
-          path: dist/AutoMacro-*.apk
+          path: dist/AutoMacro-v1.0-debug.apk
           if-no-files-found: error

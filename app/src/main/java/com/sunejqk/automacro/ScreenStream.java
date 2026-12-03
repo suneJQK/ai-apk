@@ -231,6 +231,159 @@ public final class ScreenStream {
 
             int cw = r - l;
             int ch = b - t;
+            return readRegion(buf, pixelStride, rowStride, l, t, cw, ch);
+        } catch (Exception e) {
+            return null;
+        } finally {
+            img.close();
+        }
+    }
+
+    /**
+     * Chép một vùng pixel từ buffer của ImageReader ra Bitmap theo đường nhanh
+     * nhất có thể.
+     *
+     * <p>Khi {@code pixelStride == 4} (luôn đúng với RGBA_8888 của MediaProjection)
+     * ta không đọc từng byte bằng {@code ByteBuffer.get} nữa — cách đó tốn
+     * ~4 lần số lệnh gọi và là chi phí lớn nhất của mỗi vòng trước đây. Thay vào
+     * đó: cắt đúng các dòng cần, chép nguyên khối bằng {@code ByteBuffer.get}
+     * một lần (JNI bulk copy), rồi {@code copyPixelsFromBuffer} để Bitmap tự
+     * sao chép trong native.</p>
+     */
+    /**
+     * Chỉ đo dấu vết + độ sáng, KHÔNG cắt bitmap.
+     *
+     * <p>Đây là lệnh rẻ nhất trong vòng lặp (32×10 điểm đọc, cấp phát 0 byte),
+     * dùng để phát hiện "shop có đổi không" trước khi quyết định trả giá bằng
+     * một lần OCR. Khi vùng quét đứng yên, cả vòng chỉ tốn ~1 ms.</p>
+     */
+    public long probe(float left, float top, float right, float bottom) {
+        if (reader == null || paused) return 0L;
+        Image img = acquire();
+        if (img == null) return 0L;
+        try {
+            Image.Plane plane = img.getPlanes()[0];
+            java.nio.ByteBuffer buf = plane.getBuffer();
+            int pixelStride = plane.getPixelStride();
+            int rowStride = plane.getRowStride();
+            int l = clampPx(Math.round(width * Math.min(left, right)), width - 2);
+            int r = clampPx(Math.round(width * Math.max(left, right)), width);
+            int t = clampPx(Math.round(height * Math.min(top, bottom)), height - 2);
+            int b = clampPx(Math.round(height * Math.max(top, bottom)), height);
+            if (r - l < 8 || b - t < 8) return 0L;
+            int base = buf.position();
+            long hash = 0xcbf29ce484222325L;
+            long sum = 0;
+            int n = 0;
+            for (int ry = 0; ry < 10; ry++) {
+                int y = t + (b - t) * ry / 10 + (b - t) / 20;
+                int rowStart = base + y * rowStride;
+                for (int cx = 0; cx < 32; cx++) {
+                    int x = l + (r - l) * cx / 32 + (r - l) / 64;
+                    int p = rowStart + x * pixelStride;
+                    int rr = buf.get(p) & 0xFF;
+                    int gg = buf.get(p + 1) & 0xFF;
+                    int bb = buf.get(p + 2) & 0xFF;
+                    int code = (rr >> 6) * 16 + (gg >> 6) * 4 + (bb >> 6);
+                    hash ^= code;
+                    hash *= 0x100000001b3L;
+                    sum += (rr * 30 + gg * 59 + bb * 11) / 100;
+                    n++;
+                }
+            }
+            frames++;
+            lastLuma = n == 0 ? -1 : (int) (sum / n);
+            return hash;
+        } catch (Exception e) {
+            return 0L;
+        } finally {
+            img.close();
+        }
+    }
+
+    /** Độ sáng của lần {@link #probe} gần nhất (0..255), -1 nếu không đọc được. */
+    public int lastLuma() {
+        return lastLuma;
+    }
+
+    private volatile int lastLuma = -1;
+
+    /** Một khung cắt kèm dấu vết và độ sáng — đọc từ cùng một buffer. */
+    public static final class Snapshot {
+        public final Bitmap bitmap;
+        public final long hash;
+        public final int luma;
+
+        Snapshot(Bitmap bitmap, long hash, int luma) {
+            this.bitmap = bitmap;
+            this.hash = hash;
+            this.luma = luma;
+        }
+    }
+
+    /**
+     * Cắt vùng quét, đồng thời tính dấu vết 64-bit và độ sáng trung bình —
+     * tất cả trong MỘT lần lấy khung.
+     *
+     * <p>Trước đây Auto Roll lấy khung 3 lần cho cùng một vòng (hash, độ sáng,
+     * cắt ảnh) nên ba lần đó có thể rơi vào ba khung khác nhau; gộp lại vừa
+     * nhanh hơn vừa nhất quán.</p>
+     */
+    public Snapshot snapshot(float left, float top, float right, float bottom) {
+        if (reader == null || paused) return null;
+        Image img = acquire();
+        if (img == null) return null;
+        try {
+            Image.Plane plane = img.getPlanes()[0];
+            java.nio.ByteBuffer buf = plane.getBuffer();
+            int pixelStride = plane.getPixelStride();
+            int rowStride = plane.getRowStride();
+
+            int l = clampPx(Math.round(width * Math.min(left, right)), width - 2);
+            int r = clampPx(Math.round(width * Math.max(left, right)), width);
+            int t = clampPx(Math.round(height * Math.min(top, bottom)), height - 2);
+            int b = clampPx(Math.round(height * Math.max(top, bottom)), height);
+            if (r - l < 8) r = Math.min(width, l + 8);
+            if (b - t < 8) b = Math.min(height, t + 8);
+            int cw = r - l;
+            int ch = b - t;
+
+            int base = buf.position();
+            long hash = 0xcbf29ce484222325L;
+            long sum = 0;
+            int n = 0;
+            for (int ry = 0; ry < 10; ry++) {
+                int y = t + (b - t) * ry / 10 + (b - t) / 20;
+                int rowStart = base + y * rowStride;
+                for (int cx = 0; cx < 32; cx++) {
+                    int x = l + (r - l) * cx / 32 + (r - l) / 64;
+                    int p = rowStart + x * pixelStride;
+                    int rr = buf.get(p) & 0xFF;
+                    int gg = buf.get(p + 1) & 0xFF;
+                    int bb = buf.get(p + 2) & 0xFF;
+                    int code = (rr >> 6) * 16 + (gg >> 6) * 4 + (bb >> 6);
+                    hash ^= code;
+                    hash *= 0x100000001b3L;
+                    sum += (rr * 30 + gg * 59 + bb * 11) / 100;
+                    n++;
+                }
+            }
+            Bitmap crop = readRegion(buf, pixelStride, rowStride, l, t, cw, ch);
+            if (crop == null) return null;
+            lastGrabAt = System.currentTimeMillis();
+            frames++;
+            return new Snapshot(crop, hash, n == 0 ? -1 : (int) (sum / n));
+        } catch (Exception e) {
+            return null;
+        } finally {
+            img.close();
+        }
+    }
+
+    private static Bitmap readRegion(java.nio.ByteBuffer buf, int pixelStride, int rowStride,
+                                     int l, int t, int cw, int ch) {
+        if (pixelStride != 4) {
+            // Đường dự phòng: pixel lạ (một số máy dùng RGBA_1010102).
             int[] px = new int[cw * ch];
             int base = buf.position();
             for (int y = 0; y < ch; y++) {
@@ -244,26 +397,47 @@ public final class ScreenStream {
                     px[outIdx + x] = 0xFF000000 | (rr << 16) | (gg << 8) | bb;
                 }
             }
-            Bitmap crop = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888);
-            crop.setPixels(px, 0, cw, 0, 0, cw, ch);
-            lastGrabAt = System.currentTimeMillis();
-            frames++;
-            return crop;
-        } catch (Exception e) {
-            return null;
-        } finally {
-            img.close();
+            Bitmap out = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888);
+            out.setPixels(px, 0, cw, 0, 0, cw, ch);
+            return out;
         }
+
+        // RGBA_8888: mỗi pixel 4 byte liền nhau.
+        Bitmap out = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888);
+        if (rowStride == cw * 4) {
+            // Vùng chiếm trọn bề ngang nguồn: chép một khối duy nhất.
+            int need = cw * ch * 4;
+            java.nio.ByteBuffer slice = buf.duplicate();
+            slice.position(buf.position() + t * rowStride + l * 4);
+            slice.limit(slice.position() + need);
+            out.copyPixelsFromBuffer(slice);
+            return out;
+        }
+        // Có padding cuối dòng: chép từng dòng nhưng mỗi dòng chỉ một lệnh bulk.
+        java.nio.ByteBuffer packed = java.nio.ByteBuffer.allocateDirect(cw * ch * 4);
+        java.nio.ByteBuffer src = buf.duplicate();
+        int base = buf.position();
+        for (int y = 0; y < ch; y++) {
+            src.position(base + (t + y) * rowStride + l * 4);
+            src.limit(src.position() + cw * 4);
+            packed.put(src);
+        }
+        packed.position(0);
+        out.copyPixelsFromBuffer(packed);
+        return out;
     }
 
     /**
-     * Dấu vết nhanh của vùng quét, đọc thẳng từ buffer — không cấp phát bitmap.
-     * Dùng để biết shop đã đổi chưa mà gần như không tốn chi phí.
+     * Dấu vết 64-bit của vùng quét, đọc thẳng từ buffer — không cấp phát bitmap.
+     *
+     * <p>Lấy mẫu 32×10 điểm và băm thành một {@code long}: so sánh chỉ là một
+     * phép {@code ==} thay vì so chuỗi 200 ký tự như bản trước, đồng thời
+     * không tạo rác cho GC trong vòng lặp chạy 50 lần/giây.</p>
      */
-    public String hashRegion(float left, float top, float right, float bottom) {
-        if (reader == null || paused) return null;
+    public long hashRegion(float left, float top, float right, float bottom) {
+        if (reader == null || paused) return 0L;
         Image img = acquire();
-        if (img == null) return null;
+        if (img == null) return 0L;
         try {
             Image.Plane plane = img.getPlanes()[0];
             java.nio.ByteBuffer buf = plane.getBuffer();
@@ -273,29 +447,72 @@ public final class ScreenStream {
             int r = clampPx(Math.round(width * Math.max(left, right)), width);
             int t = clampPx(Math.round(height * Math.min(top, bottom)), height - 2);
             int b = clampPx(Math.round(height * Math.max(top, bottom)), height);
-            if (r - l < 8 || b - t < 8) return null;
-            int cols = 20;
-            int rows = 8;
+            if (r - l < 8 || b - t < 8) return 0L;
             int base = buf.position();
-            StringBuilder sb = new StringBuilder(cols * rows);
-            for (int ry = 0; ry < rows; ry++) {
-                int y = t + (b - t) * ry / rows + (b - t) / (rows * 2);
+            long h = 0xcbf29ce484222325L;
+            for (int ry = 0; ry < 10; ry++) {
+                int y = t + (b - t) * ry / 10 + (b - t) / 20;
                 int rowStart = base + y * rowStride;
-                for (int cx = 0; cx < cols; cx++) {
-                    int x = l + (r - l) * cx / cols + (r - l) / (cols * 2);
+                for (int cx = 0; cx < 32; cx++) {
+                    int x = l + (r - l) * cx / 32 + (r - l) / 64;
                     int p = rowStart + x * pixelStride;
                     int rr = buf.get(p) & 0xFF;
                     int gg = buf.get(p + 1) & 0xFF;
                     int bb = buf.get(p + 2) & 0xFF;
-                    // 4 mức mỗi kênh: đủ nhạy với việc đổi thẻ tướng.
+                    // 4 mức mỗi kênh: đủ nhạy với việc đổi thẻ tướng, bỏ nhiễu nén.
                     int code = (rr >> 6) * 16 + (gg >> 6) * 4 + (bb >> 6);
-                    sb.append((char) ('A' + code));
+                    h ^= code;
+                    h *= 0x100000001b3L;
                 }
             }
             frames++;
-            return sb.toString();
+            return h;
         } catch (Exception e) {
-            return null;
+            return 0L;
+        } finally {
+            img.close();
+        }
+    }
+
+    /**
+     * Độ sáng trung bình của vùng quét (0..255), đọc thẳng buffer.
+     *
+     * <p>Dùng để phát hiện màn hình đang chuyển cảnh (fade trắng/đen) mà không
+     * phải chờ hash ổn định hai khung — rẻ hơn nhiều so với grab + OCR.</p>
+     */
+    public int meanLuma(float left, float top, float right, float bottom) {
+        if (reader == null || paused) return -1;
+        Image img = acquire();
+        if (img == null) return -1;
+        try {
+            Image.Plane plane = img.getPlanes()[0];
+            java.nio.ByteBuffer buf = plane.getBuffer();
+            int pixelStride = plane.getPixelStride();
+            int rowStride = plane.getRowStride();
+            int l = clampPx(Math.round(width * Math.min(left, right)), width - 2);
+            int r = clampPx(Math.round(width * Math.max(left, right)), width);
+            int t = clampPx(Math.round(height * Math.min(top, bottom)), height - 2);
+            int b = clampPx(Math.round(height * Math.max(top, bottom)), height);
+            if (r - l < 8 || b - t < 8) return -1;
+            int base = buf.position();
+            long sum = 0;
+            int n = 0;
+            for (int ry = 0; ry < 6; ry++) {
+                int y = t + (b - t) * ry / 6 + (b - t) / 12;
+                int rowStart = base + y * rowStride;
+                for (int cx = 0; cx < 16; cx++) {
+                    int x = l + (r - l) * cx / 16 + (r - l) / 32;
+                    int p = rowStart + x * pixelStride;
+                    int rr = buf.get(p) & 0xFF;
+                    int gg = buf.get(p + 1) & 0xFF;
+                    int bb = buf.get(p + 2) & 0xFF;
+                    sum += (rr * 30 + gg * 59 + bb * 11) / 100;
+                    n++;
+                }
+            }
+            return n == 0 ? -1 : (int) (sum / n);
+        } catch (Exception e) {
+            return -1;
         } finally {
             img.close();
         }

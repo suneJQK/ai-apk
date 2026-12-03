@@ -40,11 +40,14 @@ public class MainActivity extends Activity {
 
     private View dotA11y;
     private View dotShizuku;
+    private View dotRoot;
     private View dotStream;
     private TextView a11yState;
     private TextView shizukuState;
     private TextView streamState;
     private TextView shizukuAction;
+    private TextView rootState;
+    private TextView rootAction;
     private TextView streamAction;
     private Button floatButton;
 
@@ -71,6 +74,9 @@ public class MainActivity extends Activity {
         shizukuState = findViewById(R.id.shizukuState);
         streamState = findViewById(R.id.streamState);
         shizukuAction = findViewById(R.id.shizukuAction);
+        rootState = findViewById(R.id.rootState);
+        rootAction = findViewById(R.id.rootAction);
+        dotRoot = findViewById(R.id.dotRoot);
         streamAction = findViewById(R.id.streamAction);
         dotA11y = findViewById(R.id.dotA11y);
         dotShizuku = findViewById(R.id.dotShizuku);
@@ -84,6 +90,7 @@ public class MainActivity extends Activity {
                 openAccessibilitySettings();
             }
         });
+        findViewById(R.id.rowRoot).setOnClickListener(v -> showRootSheet());
         findViewById(R.id.rowShizuku).setOnClickListener(v -> showShizukuSheet());
         findViewById(R.id.rowStream).setOnClickListener(v -> toggleStream());
 
@@ -143,6 +150,19 @@ public class MainActivity extends Activity {
         setDot(dotA11y, a11y);
         a11yState.setText(a11y ? "Đang chạy" : "Chưa bật — bấm để bật");
 
+        // Root: đường chạm nhanh nhất, chỉ hiện khả dụng khi máy thật sự root.
+        boolean rootReady = RootShell.isReady();
+        setDot(dotRoot, rootReady);
+        if (rootReady) {
+            rootState.setText("Đang chạm qua root (" + RootShell.version() + ")");
+            rootAction.setText("Ngắt");
+        } else {
+            String err = RootShell.lastError();
+            rootState.setText(err.isEmpty() ? "Chưa bật (không bắt buộc)" : err);
+            rootAction.setText("Kiểm tra ›");
+        }
+        updateModeLabel();
+
         if (ShizukuShell.isReady()) {
             setDot(dotShizuku, true);
             shizukuState.setText("Đã kết nối — chạm 1–3 ms");
@@ -192,6 +212,63 @@ public class MainActivity extends Activity {
     }
 
     // -------------------------------------------------------------- Shizuku
+
+    /**
+     * Bảng Root: chỉ đường nhanh nhất. Không bắt buộc — máy không root dùng
+     * Shizuku hoặc trợ năng vẫn đủ chức năng.
+     */
+    private void showRootSheet() {
+        if (RootShell.isReady()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Root")
+                    .setMessage("Đang chạy tiến trình root riêng để chạm bằng "
+                            + "InputManager.injectInputEvent: 1–2 ms mỗi cú, nhanh nhất "
+                            + "trong ba đường và không huỷ cử chỉ đang chạm.\n\n"
+                            + "Phiên bản: " + RootShell.version())
+                    .setPositiveButton("Ngắt", (d, w) -> {
+                        RootShell.stop();
+                        refreshPermissions();
+                    })
+                    .setNegativeButton("Đóng", null)
+                    .show();
+            return;
+        }
+        // Chưa kết nối: kiểm tra máy có su không rồi mới đưa ra lời mời.
+        new AlertDialog.Builder(this)
+                .setTitle("Root")
+                .setMessage("Root cho phép chạm 1–2 ms và không cần cài app phụ.\n\n"
+                        + "Máy cần đã root (Magisk, KernelSU hoặc APatch). Nếu không có "
+                        + "root, hãy dùng Shizuku — cũng 1–3 ms và không cần root.")
+                .setPositiveButton("Kiểm tra", (d, w) -> connectRoot())
+                .setNegativeButton("Đóng", null)
+                .show();
+    }
+
+    private void connectRoot() {
+        toast("Đang kiểm tra root…");
+        RootShell.connect(this, (ok, msg) -> runOnUiThread(() -> {
+            toast(msg);
+            refreshPermissions();
+        }));
+    }
+
+    /**
+     * Hiện đúng một dòng "Chế độ chạm" để người dùng biết đang ở mức nào:
+     * root < Shizuku < trợ năng, theo thứ tự nhanh chậm.
+     */
+    private void updateModeLabel() {
+        try {
+            TextView mode = findViewById(R.id.modeValue);
+            if (mode == null) return;
+            String m = RootShell.activeMode();
+            String label;
+            if ("root".equals(m)) label = "Root — 1–2 ms/cú";
+            else if ("shizuku".equals(m)) label = "Shizuku — 1–3 ms/cú";
+            else label = "Trợ năng — 30–60 ms/cú";
+            mode.setText(label);
+        } catch (Throwable ignored) {
+        }
+    }
 
     private void showShizukuSheet() {
         if (ShizukuShell.isReady()) {
@@ -360,10 +437,13 @@ public class MainActivity extends Activity {
             toast("Đang có macro/Auto Roll chạy — bấm Dừng trước");
             return;
         }
-        if (!isAccessibilityEnabled() && !ShizukuShell.isReady()) {
+        if (!isAccessibilityEnabled() && !ShizukuShell.isReady() && !RootShell.isReady()) {
             new AlertDialog.Builder(this)
                     .setTitle("Cần quyền thao tác")
-                    .setMessage("AutoMacro cần dịch vụ trợ năng (hoặc Shizuku) để chạm/vuốt thay bạn.")
+                    .setMessage("AutoMacro cần một trong ba đường để chạm/vuốt thay bạn:\n\n"
+                            + "• Trợ năng — luôn dùng được (30–60 ms/cú)\n"
+                            + "• Shizuku — không cần root (1–3 ms/cú)\n"
+                            + "• Root — nhanh nhất (1–2 ms/cú)")
                     .setPositiveButton("Mở Cài đặt", (d, w) -> openAccessibilitySettings())
                     .setNegativeButton("Đóng", null)
                     .show();

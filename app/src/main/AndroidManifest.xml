@@ -8,6 +8,11 @@
     <!-- Luồng khung hình màn hình (MediaProjection) cho Auto Roll tốc độ cao.
          Người dùng cấp quyền một lần qua hộp thoại hệ thống. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- Shizuku: quyền để gọi shell (InputManager.injectInputEvent) khi người
+         dùng cài Shizuku và cấp quyền. Không có Shizuku thì app vẫn chạy bằng
+         dịch vụ trợ năng. -->
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+
     <!-- Chỉ dùng để lưu ảnh vùng quét cho người dùng tự kiểm tra (Android 9 trở xuống). -->
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
@@ -84,6 +89,20 @@
             android:name=".ScreenCaptureService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+
+        <!-- Provider an toàn của Shizuku: tự tắt nếu Shizuku chưa cài, để app
+             không chết lúc khởi động. -->
+        <provider
+            android:name=".ShizukuShell$SafeProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+        <meta-data
+            android:name="moe.shizuku.client.V3_SUPPORT"
+            android:value="true" />
 
         <service
             android:name=".AutoRollService"

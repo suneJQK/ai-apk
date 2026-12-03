@@ -29,6 +29,7 @@ public final class AutoRollPrefs {
     private static final String K_SCAN_BOTTOM = "scan_bottom";
     private static final String K_SCAN_LEFT = "scan_left";
     private static final String K_SCAN_RIGHT = "scan_right";
+    private static final String K_USE_UI_TREE = "use_ui_tree";
 
     private AutoRollPrefs() {
     }
@@ -152,6 +153,21 @@ public final class AutoRollPrefs {
                 .putFloat(K_SCAN_TOP, MacroAction.clamp01(scanTop))
                 .putFloat(K_SCAN_BOTTOM, MacroAction.clamp01(scanBottom))
                 .apply();
+    }
+
+    /**
+     * Có đọc cây giao diện (accessibility node) trước khi OCR không.
+     *
+     * <p>Mặc định TẮT: TFT chạy bằng Unity nên gần như không có nhãn nào, còn
+     * mỗi lần hỏi tốn 20–80 ms (phải chờ main thread dựng danh sách node). Tắt
+     * đi là giảm hẳn một vòng chờ trong mỗi lần mua/roll.</p>
+     */
+    public static boolean useUiTree(Context ctx) {
+        return p(ctx).getBoolean(K_USE_UI_TREE, false);
+    }
+
+    public static void saveUseUiTree(Context ctx, boolean value) {
+        p(ctx).edit().putBoolean(K_USE_UI_TREE, value).apply();
     }
 
     /** Chuẩn hoá để so khớp OCR: bỏ dấu cách, dấu nháy, ký tự đặc biệt. */
