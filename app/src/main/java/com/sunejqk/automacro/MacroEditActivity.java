@@ -466,7 +466,7 @@ public class MacroEditActivity extends Activity {
     private void applyPendingPick() {
         if (!PickStore.hasPending(this)) return;
         if (!macro.id.equals(PickStore.pendingMacro(this))) return;
-        if (PickStore.lastTime(this) <= PickStore.pendingTime(this)) return;
+        if (PickStore.lastTime(this) < PickStore.pendingTime(this)) return;
         int index = PickStore.pendingIndex(this);
         String field = PickStore.pendingField(this);
         Macro fresh = MacroStore.load(this, macro.id);
