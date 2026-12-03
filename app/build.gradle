@@ -39,21 +39,25 @@ android {
         aNoProv {
             dimension "manifest"
             applicationIdSuffix = ".tA"
+            manifestPlaceholders = [shizukuManifest: "false"]
             versionNameSuffix = "-A"
         }
         bProv {
             dimension "manifest"
             applicationIdSuffix = ".tB"
+            manifestPlaceholders = [shizukuManifest: "true"]
             versionNameSuffix = "-B"
         }
         cProvNoMeta {
             dimension "manifest"
             applicationIdSuffix = ".tC"
+            manifestPlaceholders = [shizukuManifest: "true"]
             versionNameSuffix = "-C"
         }
         dNoPerm {
             dimension "manifest"
             applicationIdSuffix = ".tD"
+            manifestPlaceholders = [shizukuManifest: "true"]
             versionNameSuffix = "-D"
         }
     }

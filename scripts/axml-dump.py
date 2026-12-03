@@ -63,20 +63,33 @@ def uleb(buf, pos):
 def parse_string_pool(data, pos, chs):
     stringCount, styleCount, flags = struct.unpack("<III", data[pos + 8:pos + 20])
     stringsStart = struct.unpack("<I", data[pos + 20:pos + 24])[0]
+    headerSize = struct.unpack("<H", data[pos + 2:pos + 4])[0]
+    chunkSize = struct.unpack("<I", data[pos + 4:pos + 8])[0]
     utf8 = bool(flags & 0x100)
     offsets = struct.unpack("<%dI" % stringCount, data[pos + 28:pos + 28 + 4 * stringCount])
     base = pos + stringsStart
+    pool_end = pos + chunkSize
     out = []
-    for off in offsets:
+    for i, off in enumerate(offsets):
+        # Biên của chuỗi = offset kế tiếp (vùng đệm 0..3 byte căn lề ở cuối).
+        limit = base + offsets[i + 1] if i + 1 < len(offsets) else pool_end
         p = base + off
-        if utf8:
-            _, p = uleb(data, p)          # utf16 length
-            n, p = uleb(data, p)          # utf8 byte length
-            out.append(data[p:p + n].decode("utf-8", "replace"))
-        else:
-            n, p = uleb(data, p)
-            out.append(data[p:p + 2 * n].decode("utf-16le", "replace"))
+        out.append(_decode_string(data, p, limit, utf8))
     return out
+
+
+def _decode_string(data, p, limit, utf8):
+    """UTF-16: độ dài là u16 (không phải uleb128). UTF-8: uleb độ dài ký tự + uleb độ dài byte."""
+    if utf8:
+        _, p2 = uleb(data, p)
+        n, p2 = uleb(data, p2)
+        return data[p2:p2 + n].decode("utf-8", "replace")
+    n = struct.unpack("<H", data[p:p + 2])[0]
+    q = p + 2
+    end = q + 2 * n
+    text = data[q:min(end, limit)].decode("utf-16le", "replace")
+    text = text.split("\x00")[0]
+    return text if text else "?"
 
 
 def parse_axml(data):
@@ -139,8 +152,10 @@ if __name__ == "__main__":
         print("usage: axml-dump.py <apk> [--tags]")
         sys.exit(2)
     strings, tags = dump(sys.argv[1])
+    out = sys.stdout.buffer
     if "--tags" in sys.argv:
         for t in tags:
-            print(t)
+            out.write((str(t) + "\n").encode("utf-8"))
     else:
-        print("strings:", len(strings), "tags:", len(tags))
+        out.write(("strings: %d tags: %d\n" % (len(strings), len(tags))).encode("utf-8"))
+    out.flush()
