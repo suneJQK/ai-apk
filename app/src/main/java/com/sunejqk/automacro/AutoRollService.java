@@ -49,6 +49,7 @@ public class AutoRollService extends Service {
     private static volatile String lastSeen = "";
     private static volatile String lastError = "";
     private static volatile String foundVia = "";
+    private static volatile String lastBoughtName = "";
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private Thread worker;
@@ -80,7 +81,11 @@ public class AutoRollService extends Service {
         return lastError;
     }
 
-    /** "cây giao diện" nếu mua bằng text trực tiếp, rỗng nếu phải OCR. */
+    public static String lastBoughtName() {
+        return lastBoughtName;
+    }
+
+    /** Nguồn đọc của lần mua gần nhất. */
     public static String foundVia() {
         return foundVia;
     }
@@ -211,20 +216,24 @@ public class AutoRollService extends Service {
      * khung hình; chỉ khi shop ĐỔI mới chạy OCR. Nhờ vậy không tốn 1 lần OCR
      * mỗi vòng và gần như mua ngay ở khung hình đầu tiên có tướng.</p>
      */
+    /**
+     * Vòng mua/roll.
+     *
+     * <p>Nguyên tắc chống "roll mất tướng": chỉ được bấm Đổi lại khi
+     * <b>chắc chắn</b> hàng hiện tại không có tướng mục tiêu. Vì vậy app:</p>
+     * <ul>
+     *   <li>Chỉ quyết định trên khung hình đã ổn định (không đang chuyển động).</li>
+     *   <li>Xác nhận bằng nhiều khung liên tiếp trước khi kết luận "không có".</li>
+     *   <li>Sau khi chạm mua/roll, chờ shop vẽ xong rồi mới xét lại.</li>
+     * </ul>
+     */
     private void runRoll() {
         int maxRolls = AutoRollPrefs.maxRolls(this);
         long refreshDelay = AutoRollPrefs.refreshDelay(this);
         long buyDelay = AutoRollPrefs.buyDelay(this);
         boolean stopAfterBuy = AutoRollPrefs.stopAfterBuy(this);
-        long lastRollAt = 0;
-        long lastBuyAt = 0;
-        long lastChangeAt = System.currentTimeMillis();
-        String lastHash = "";
-        // Sau khi bấm Đổi lại, phải THẤY khung hình đổi thì mới được roll tiếp;
-        // nếu không, tap sẽ rơi vào hàng cũ chưa kịp vẽ lại → đọc đúng hàng cũ,
-        // không thấy tướng → roll tiếp và xoá mất hàng vừa hiện.
-        boolean awaitingShopChange = false;
-        int frameHashRun = 0;
+        // Thứ tự ưu tiên: đọc UI → OCR luồng → OCR ảnh chụp.
+        ScreenStream stream = ScreenStream.get(this);
         try {
             while (!stopRequested) {
                 waitWhilePaused();
@@ -239,166 +248,58 @@ public class AutoRollService extends Service {
                     status = "Chưa chọn tướng";
                     break;
                 }
-                float[] rect = AutoRollPrefs.scanRect(this);
-                ScreenStream stream = ScreenStream.get(this);
-                // Đọc lại mỗi vòng để chỉnh trong lúc chạy có hiệu lực ngay.
                 maxRolls = AutoRollPrefs.maxRolls(this);
                 refreshDelay = AutoRollPrefs.refreshDelay(this);
                 buyDelay = AutoRollPrefs.buyDelay(this);
                 stopAfterBuy = AutoRollPrefs.stopAfterBuy(this);
+                float[] rect = AutoRollPrefs.scanRect(this);
 
-                // ---- Nguồn 1: text trực tiếp từ cây giao diện (nhanh nhất) ----
-                List<MacroAccessibilityService.UiLabel> labels = svc.readScreenLabels();
-                Found hit = null;
-                if (!labels.isEmpty()) {
-                    hit = matchLabels(labels, targets);
-                    if (hit != null) {
-                        foundVia = "cây giao diện";
-                        lastSeen = "UI: " + joinLabels(labels);
-                    }
+                Frame f = nextSettledFrame(svc, stream, rect);
+                if (f == null) {
+                    if (stopRequested) break;
+                    continue;
                 }
 
-                // ---- Nguồn 2: luồng khung hình MediaProjection ----
-                Bitmap frame = null;
-                int originX = 0;
-                int originY = 0;
-                float ratioX = 1f;
-                float ratioY = 1f;
-                if (hit == null && stream.isReady()) {
-                    frame = stream.grab(rect[0], rect[1], rect[2], rect[3]);
-                    if (frame != null) {
-                        foundVia = "luồng màn hình";
-                        originX = Math.round(stream.size()[0] * Math.min(rect[0], rect[2]));
-                        originY = Math.round(stream.size()[1] * Math.min(rect[1], rect[3]));
-                        // Ảnh quá lớn làm OCR chậm: thu về tối đa 1600 px ngang.
-                        if (frame.getWidth() > 1600) {
-                            int nw = 1600;
-                            int nh = Math.max(1, frame.getHeight() * nw / frame.getWidth());
-                            Bitmap small = Bitmap.createScaledBitmap(frame, nw, nh, true);
-                            frame.recycle();
-                            frame = small;
-                        }
-                        ratioX = frame.getWidth() / (float) Math.max(1,
-                                Math.round(stream.size()[0] * (Math.max(rect[0], rect[2])
-                                        - Math.min(rect[0], rect[2]))));
-                        ratioY = frame.getHeight() / (float) Math.max(1,
-                                Math.round(stream.size()[1] * (Math.max(rect[1], rect[3])
-                                        - Math.min(rect[1], rect[3]))));
-                    }
-                }
-
-                // ---- Nguồn 3: takeScreenshot của dịch vụ trợ năng ----
-                if (hit == null && frame == null) {
-                    frame = svc.captureRegion(rect[0], rect[1], rect[2], rect[3]);
-                    if (frame == null) {
-                        lastError = svc.lastScreenshotError();
-                        if (lastError.isEmpty()) lastError = "không chụp được màn hình";
-                        status = "Không chụp được màn hình (" + lastError + ")";
-                        updateStatus();
-                        if (!sleep(700)) break;
-                        continue;
-                    }
-                    foundVia = "ảnh chụp + OCR";
-                    originX = svc.lastScanRect()[0];
-                    originY = svc.lastScanRect()[1];
-                    // Ảnh có thể đã bị phóng to: chia theo chiều rộng VÀ chiều cao
-                    // (scale minh hoạ trước đây chỉ tính rộng → chạm lệch dọc).
-                    int[] cropSize = svc.lastCropSize();
-                    ratioX = frame.getWidth() / (float) cropSize[0];
-                    ratioY = frame.getHeight() / (float) cropSize[1];
-                }
-
-                boolean frameChanged = false;
-                if (frame != null) {
-                    String hash = signature(frame);
-                    if (hash.equals(lastHash)) {
-                        // Khung hình chưa đổi: không OCR lại, chờ khung mới.
-                        frame.recycle();
-                        if (awaitingShopChange) {
-                            // Đã bấm Đổi lại mà shop chưa đổi: tuyệt đối không
-                            // bấm thêm (nếu không sẽ đốt mất hàng sắp hiện).
-                            // Chờ tối đa 700 ms; nếu quá thì coi như tap hụt.
-                            if (System.currentTimeMillis() - lastRollAt > 900) {
-                                awaitingShopChange = false;
-                                lastError = "Đổi lại không đổi được shop — kiểm tra toạ độ";
-                            } else {
-                                if (!sleep(25)) break;
-                                continue;
-                            }
-                        } else {
-                            if (!sleep(30)) break;
-                            continue;
-                        }
-                    }
-                    frameChanged = true;
-                    lastChangeAt = System.currentTimeMillis();
-                    lastHash = hash;
-                    if (awaitingShopChange) {
-                        awaitingShopChange = false;
-                    }
-
-                    List<OcrLine> lines = recognizeWide(frame);
-                    if (lines == null) {
-                        frame.recycle();
-                        lastError = "OCR chậm (quá 2.5s)";
-                        if (!sleep(80)) break;
-                        continue;
-                    }
-                    StringBuilder seenAll = new StringBuilder();
-                    for (OcrLine l : lines) {
-                        if (seenAll.length() > 0) seenAll.append(' ');
-                        seenAll.append(l.text);
-                        if (seenAll.length() > 200) break;
-                    }
-                    lastSeen = seenAll.toString();
-                    Set<String> misread = new java.util.HashSet<>();
-                    List<Found> found = findTargets(lines, targets,
-                            new int[]{originX, originY}, ratioX, ratioY, misread);
-                    if (!found.isEmpty()) {
-                        hit = found.get(0);
-                        lastError = "";
-                    } else if (!misread.isEmpty() && lastError.isEmpty()) {
-                        lastError = "OCR đọc: " + bestGuess(lastSeen);
-                    }
-                    frame.recycle();
-                }
-
-                long now = System.currentTimeMillis();
-                if (hit != null) {
-                    status = "Thấy " + hit.name + (foundVia.isEmpty() ? "" : " (" + foundVia + ")")
-                            + " → mua";
+                List<Found> found = f.found;
+                if (!found.isEmpty()) {
+                    // Có tướng: chạm ngay, không chờ gì thêm.
+                    Found target = found.get(0);
+                    status = "Thấy " + target.name
+                            + (f.via.isEmpty() ? "" : " (" + f.via + ")") + " → mua";
                     updateStatus();
-                    if (!svc.tapSync(hit.x, hit.y)) {
+                    boolean ok = svc.tapSync(target.x, target.y);
+                    if (!ok) {
                         lastError = "chạm mua bị từ chối";
-                        status = "Thấy " + hit.name + " nhưng không chạm được";
-                        updateStatus();
-                        if (!sleep(300)) break;
+                        if (!sleep(250)) break;
                         continue;
                     }
                     bought++;
-                    lastBuyAt = now;
-                    lastHash = "";
+                    lastError = "";
+                    lastBoughtName = target.name;
+                    f.recycle();
                     if (stopAfterBuy) {
-                        status = "Đã mua " + hit.name;
+                        status = "Đã mua " + target.name;
                         break;
                     }
                     if (!sleep(buyDelay)) break;
+                    // Sau khi mua, khung đổi → vòng sau đọc lại ngay.
                     continue;
                 }
+
+                // Không thấy tướng. Nếu đây là lần roll đầu tiên của một hàng mới,
+                // chờ thêm một khung nữa để chắc chắn chữ đã vẽ xong hẳn.
+                if (!confirmedEmpty(f, targets)) {
+                    f.recycle();
+                    if (!sleep(70)) break;
+                    continue;
+                }
+                f.recycle();
 
                 if (maxRolls > 0 && rolls >= maxRolls) {
                     status = "Đã đủ " + maxRolls + " lần roll";
                     break;
                 }
-                // Shop còn đang vẽ (khung vừa đổi trong < 120 ms): thẻ tướng có
-                // thể chưa hiện chữ. Chờ thêm một nhịp để khỏi roll oan.
-                if (frameChanged && now - lastChangeAt < 120) {
-                    if (!sleep(120 - (now - lastChangeAt))) break;
-                    continue;
-                }
-                long wait = Math.max(0, refreshDelay - (now - lastRollAt));
-                if (lastBuyAt > 0 && now - lastBuyAt < 250) wait = Math.max(wait, 250 - (now - lastBuyAt));
-                if (wait > 0 && !sleep(wait)) break;
+                if (refreshDelay > 0 && !sleep(refreshDelay)) break;
                 status = "Roll " + (rolls + 1) + (lastError.isEmpty() ? "" : " (" + lastError + ")");
                 updateStatus();
                 Point size = svc.screenSize();
@@ -407,13 +308,12 @@ public class AutoRollService extends Service {
                     lastError = "chạm nút Roll bị từ chối";
                     status = "Không chạm được nút Roll — kiểm tra toạ độ";
                     updateStatus();
+                    if (!sleep(300)) break;
                     continue;
                 }
                 rolls++;
-                lastRollAt = System.currentTimeMillis();
-                lastHash = "";
-                awaitingShopChange = true;
-                if (!sleep(30)) break;
+                // Chờ shop vẽ hàng mới: chờ tới khi khung hình đổi, tối đa 1.2 s.
+                awaitShopChange(svc, stream, rect);
             }
         } finally {
             running = false;
@@ -431,6 +331,229 @@ public class AutoRollService extends Service {
                 stopSelf();
             }, 300);
         }
+    }
+
+    /** Kết quả một khung hình kèm nguồn đọc và toạ độ gốc. */
+    private static final class Frame {
+        final List<Found> found;
+        final String via;
+        final String hash;
+        final Bitmap bitmap;
+        final int originX;
+        final int originY;
+
+        Frame(List<Found> found, String via, String hash, Bitmap bitmap,
+              int originX, int originY) {
+            this.found = found;
+            this.via = via;
+            this.hash = hash;
+            this.bitmap = bitmap;
+            this.originX = originX;
+            this.originY = originY;
+        }
+
+        void recycle() {
+            if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
+        }
+    }
+
+    /**
+     * Chờ khung hình ổn định rồi đọc một lần.
+     *
+     * <p>Dùng {@code hashRegion} đọc trực tiếp từ buffer: không cấp phát
+     * bitmap, không copy màn hình. Vì vậy có thể kiểm tra dày (mỗi 20 ms) mà
+     * gần như không tốn CPU, và chỉ OCR đúng một lần trên khung đã đứng yên.</p>
+     */
+    private Frame nextSettledFrame(MacroAccessibilityService svc, ScreenStream stream,
+                                   float[] rect) {
+        // Không có luồng màn hình: đường chụp ảnh chậm, đi thẳng vào OCR.
+        if (!stream.isReady()) {
+            return captureAndRead(svc, stream, rect, true);
+        }
+        String prev = null;
+        long stableSince = 0;
+        long deadline = System.currentTimeMillis() + 900;
+        while (!stopRequested) {
+            String hash = stream.hashRegion(rect[0], rect[1], rect[2], rect[3]);
+            if (hash == null) {
+                if (!sleep(15)) return null;
+                continue;
+            }
+            if (prev != null && hash.equals(prev)) {
+                if (stableSince == 0) stableSince = System.currentTimeMillis();
+                // 40 ms ổn định: game đã vẽ xong thẻ và chữ tên.
+                if (System.currentTimeMillis() - stableSince >= 40) {
+                    return captureAndRead(svc, stream, rect, true);
+                }
+            } else {
+                prev = hash;
+                stableSince = 0;
+            }
+            if (System.currentTimeMillis() > deadline) break;
+            if (!sleep(20)) return null;
+        }
+        return captureAndRead(svc, stream, rect, true);
+    }
+
+    /** Chụp vùng quét và (tuỳ chọn) OCR để tìm tướng. */
+    private Frame captureAndRead(MacroAccessibilityService svc, ScreenStream stream,
+                                 float[] rect, boolean withOcr) {
+        Set<String> targets = AutoRollPrefs.selected(this);
+        if (withOcr) {
+            List<MacroAccessibilityService.UiLabel> labels = svc.readScreenLabels();
+            if (!labels.isEmpty()) {
+                Found hit = matchLabels(labels, targets);
+                if (hit != null) {
+                    return new Frame(java.util.Collections.singletonList(hit),
+                            "cây giao diện", "", null, 0, 0);
+                }
+            }
+        }
+        Bitmap frame = null;
+        int originX = 0;
+        int originY = 0;
+        float ratioX = 1f;
+        float ratioY = 1f;
+        String via = "";
+        if (stream.isReady()) {
+            frame = stream.grab(rect[0], rect[1], rect[2], rect[3]);
+            if (frame != null) {
+                via = "luồng màn hình";
+                int sw = stream.size()[0];
+                int sh = stream.size()[1];
+                originX = Math.round(sw * Math.min(rect[0], rect[2]));
+                originY = Math.round(sh * Math.min(rect[1], rect[3]));
+                int cropW = Math.round(sw * Math.abs(rect[2] - rect[0]));
+                int cropH = Math.round(sh * Math.abs(rect[3] - rect[1]));
+                if (frame.getWidth() > 1600) {
+                    int nw = 1600;
+                    int nh = Math.max(1, frame.getHeight() * nw / frame.getWidth());
+                    Bitmap small = Bitmap.createScaledBitmap(frame, nw, nh, true);
+                    frame.recycle();
+                    frame = small;
+                }
+                ratioX = frame.getWidth() / (float) Math.max(1, cropW);
+                ratioY = frame.getHeight() / (float) Math.max(1, cropH);
+            }
+        }
+        if (frame == null) {
+            frame = svc.captureRegion(rect[0], rect[1], rect[2], rect[3]);
+            if (frame == null) {
+                lastError = svc.lastScreenshotError();
+                return null;
+            }
+            via = "ảnh chụp + OCR";
+            int[] origin = svc.lastScanRect();
+            originX = origin[0];
+            originY = origin[1];
+            int[] crop = svc.lastCropSize();
+            ratioX = frame.getWidth() / (float) crop[0];
+            ratioY = frame.getHeight() / (float) crop[1];
+        }
+        String hash = signature(frame);
+        if (!withOcr) {
+            return new Frame(java.util.Collections.emptyList(), via, hash, frame,
+                    originX, originY);
+        }
+        List<OcrLine> lines = recognizeWide(frame);
+        if (lines == null) {
+            frame.recycle();
+            return null;
+        }
+        StringBuilder seen = new StringBuilder();
+        for (OcrLine l : lines) {
+            if (seen.length() > 0) seen.append(' ');
+            seen.append(l.text);
+            if (seen.length() > 200) break;
+        }
+        lastSeen = seen.toString();
+        Set<String> misread = new java.util.HashSet<>();
+        List<Found> found = findTargets(lines, targets,
+                new int[]{originX, originY}, ratioX, ratioY, misread);
+        if (found.isEmpty() && !misread.isEmpty()) {
+            lastError = "OCR đọc: " + bestGuess(lastSeen);
+        }
+        foundVia = via;
+        return new Frame(found, via, hash, frame, originX, originY);
+    }
+
+    /**
+     * Xác nhận "hàng này không có tướng".
+     *
+     * <p>Đây là chốt chống roll oan quan trọng nhất. Trước khi bấm Đổi lại,
+     * app chờ khung hình ổn định rồi OCR lại một lần nữa trên khung mới; chỉ
+     * khi <b>cả hai</b> lần đều không thấy tướng mục tiêu mới cho roll.</p>
+     */
+    private boolean confirmedEmpty(Frame first, Set<String> targets) {
+        MacroAccessibilityService svc = MacroAccessibilityService.get();
+        ScreenStream stream = ScreenStream.get(this);
+        if (svc == null) return true;
+        float[] rect = AutoRollPrefs.scanRect(this);
+        // Chờ khung ổn định (không đổi 40 ms) rồi OCR xác nhận.
+        if (stream.isReady()) {
+            String prev = null;
+            long stableSince = 0;
+            long deadline = System.currentTimeMillis() + 400;
+            while (!stopRequested && System.currentTimeMillis() < deadline) {
+                String h = stream.hashRegion(rect[0], rect[1], rect[2], rect[3]);
+                if (h != null) {
+                    if (prev != null && h.equals(prev)) {
+                        if (stableSince == 0) stableSince = System.currentTimeMillis();
+                        if (System.currentTimeMillis() - stableSince >= 40) break;
+                    } else {
+                        prev = h;
+                        stableSince = 0;
+                    }
+                }
+                if (!sleep(20)) return false;
+            }
+        }
+        Frame again = captureAndRead(svc, stream, rect, true);
+        if (again == null) return true;
+        boolean hasTarget = !again.found.isEmpty();
+        String name = hasTarget ? again.found.get(0).name : null;
+        again.recycle();
+        if (hasTarget) {
+            lastError = "Vừa thấy " + name + " — không roll";
+            return false;
+        }
+        return true;
+    }
+
+    /** Sau khi bấm Đổi lại: chờ shop vẽ hàng mới (hash vùng quét đổi). */
+    private void awaitShopChange(MacroAccessibilityService svc, ScreenStream stream,
+                                 float[] rect) {
+        if (!stream.isReady()) {
+            if (!sleep(220)) return;
+            return;
+        }
+        String before = stream.hashRegion(rect[0], rect[1], rect[2], rect[3]);
+        long deadline = System.currentTimeMillis() + 1500;
+        while (!stopRequested && System.currentTimeMillis() < deadline) {
+            if (!sleep(15)) return;
+            String now = stream.hashRegion(rect[0], rect[1], rect[2], rect[3]);
+            if (now != null && (before == null || !now.equals(before))) {
+                // Đổi rồi nhưng có thể còn đang chuyển động: chờ ổn định 40 ms.
+                String prev = now;
+                long stableSince = 0;
+                long settle = System.currentTimeMillis() + 400;
+                while (!stopRequested && System.currentTimeMillis() < settle) {
+                    String h2 = stream.hashRegion(rect[0], rect[1], rect[2], rect[3]);
+                    if (h2 != null) {
+                        if (h2.equals(prev)) {
+                            if (stableSince == 0) stableSince = System.currentTimeMillis();
+                            if (System.currentTimeMillis() - stableSince >= 40) return;
+                        } else {
+                            prev = h2;
+                            stableSince = 0;
+                        }
+                    }
+                    if (!sleep(15)) return;
+                }
+                return;
+            }
+        }
+        lastError = "Đổi lại không đổi được shop — kiểm tra toạ độ nút";
     }
 
     /** Khớp tên tướng với các nhãn đọc trực tiếp từ cây giao diện. */

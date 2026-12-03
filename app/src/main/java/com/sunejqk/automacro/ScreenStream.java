@@ -162,8 +162,9 @@ public final class ScreenStream {
             handler = new Handler(thread.getLooper());
 
             // 2 buffer: đủ để lấy khung mới nhất mà không trễ dây chuyền.
+            // 3 buffer: vừa đọc (grab/hash) vừa nhận khung mới, không rơi khung.
             reader = ImageReader.newInstance(width, height,
-                    android.graphics.PixelFormat.RGBA_8888, 2);
+                    android.graphics.PixelFormat.RGBA_8888, 3);
 
             projection.registerCallback(new MediaProjection.Callback() {
                 @Override
@@ -178,15 +179,9 @@ public final class ScreenStream {
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
                     reader.getSurface(), null, handler);
 
+            // Không acquire trong listener: để grab()/hashRegion() luôn lấy
+            // được khung mới nhất mà không tranh buffer.
             reader.setOnImageAvailableListener(r -> {
-                frames++;
-                Image img = null;
-                try {
-                    img = r.acquireLatestImage();
-                } catch (Exception ignored) {
-                } finally {
-                    if (img != null) img.close();
-                }
             }, handler);
             paused = false;
             return true;
@@ -212,46 +207,105 @@ public final class ScreenStream {
     /**
      * Cắt vùng (tỉ lệ 0..1) của khung hình mới nhất ra bitmap, hoặc null nếu
      * chưa có khung nào. Bitmap trả về thuộc quyền người gọi.
+     *
+     * <p>Chỉ đọc đúng các dòng pixel cần thiết từ buffer của ImageReader thay
+     * vì copy cả màn hình (14 MB ở 2772×1280) rồi mới cắt — đây là chi phí
+     * lớn nhất trong mỗi vòng trước đây.</p>
      */
     public Bitmap grab(float left, float top, float right, float bottom) {
         if (reader == null || paused) return null;
-        // Ghi lại thời điểm lấy khung để đo độ trễ khi cần chẩn đoán.
-        lastGrabAt = System.currentTimeMillis();
-        Image img = null;
-        try {
-            img = reader.acquireLatestImage();
-        } catch (Exception ignored) {
-        }
+        Image img = acquire();
         if (img == null) return null;
-        Bitmap full = null;
         try {
             Image.Plane plane = img.getPlanes()[0];
             java.nio.ByteBuffer buf = plane.getBuffer();
             int pixelStride = plane.getPixelStride();
             int rowStride = plane.getRowStride();
-            int rowPadding = rowStride - pixelStride * width;
-            int bmpW = width + rowPadding / Math.max(1, pixelStride);
-            full = Bitmap.createBitmap(bmpW, height, Bitmap.Config.ARGB_8888);
-            buf.rewind();
-            full.copyPixelsFromBuffer(buf);
 
-            int l = clampPx(Math.round(width * Math.min(left, right)), width - 16);
+            int l = clampPx(Math.round(width * Math.min(left, right)), width - 2);
             int r = clampPx(Math.round(width * Math.max(left, right)), width);
-            int t = clampPx(Math.round(height * Math.min(top, bottom)), height - 16);
+            int t = clampPx(Math.round(height * Math.min(top, bottom)), height - 2);
             int b = clampPx(Math.round(height * Math.max(top, bottom)), height);
-            if (r - l < 16) r = Math.min(width, l + 16);
-            if (b - t < 16) b = Math.min(height, t + 16);
+            if (r - l < 8) r = Math.min(width, l + 8);
+            if (b - t < 8) b = Math.min(height, t + 8);
 
-            int[] px = new int[(r - l) * (b - t)];
-            full.getPixels(px, 0, r - l, l, t, r - l, b - t);
-            Bitmap crop = Bitmap.createBitmap(r - l, b - t, Bitmap.Config.ARGB_8888);
-            crop.setPixels(px, 0, r - l, 0, 0, r - l, b - t);
+            int cw = r - l;
+            int ch = b - t;
+            int[] px = new int[cw * ch];
+            int base = buf.position();
+            for (int y = 0; y < ch; y++) {
+                int rowStart = base + (t + y) * rowStride + l * pixelStride;
+                int outIdx = y * cw;
+                for (int x = 0; x < cw; x++) {
+                    int p = rowStart + x * pixelStride;
+                    int rr = buf.get(p) & 0xFF;
+                    int gg = buf.get(p + 1) & 0xFF;
+                    int bb = buf.get(p + 2) & 0xFF;
+                    px[outIdx + x] = 0xFF000000 | (rr << 16) | (gg << 8) | bb;
+                }
+            }
+            Bitmap crop = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888);
+            crop.setPixels(px, 0, cw, 0, 0, cw, ch);
+            lastGrabAt = System.currentTimeMillis();
+            frames++;
             return crop;
         } catch (Exception e) {
             return null;
         } finally {
             img.close();
-            if (full != null) full.recycle();
+        }
+    }
+
+    /**
+     * Dấu vết nhanh của vùng quét, đọc thẳng từ buffer — không cấp phát bitmap.
+     * Dùng để biết shop đã đổi chưa mà gần như không tốn chi phí.
+     */
+    public String hashRegion(float left, float top, float right, float bottom) {
+        if (reader == null || paused) return null;
+        Image img = acquire();
+        if (img == null) return null;
+        try {
+            Image.Plane plane = img.getPlanes()[0];
+            java.nio.ByteBuffer buf = plane.getBuffer();
+            int pixelStride = plane.getPixelStride();
+            int rowStride = plane.getRowStride();
+            int l = clampPx(Math.round(width * Math.min(left, right)), width - 2);
+            int r = clampPx(Math.round(width * Math.max(left, right)), width);
+            int t = clampPx(Math.round(height * Math.min(top, bottom)), height - 2);
+            int b = clampPx(Math.round(height * Math.max(top, bottom)), height);
+            if (r - l < 8 || b - t < 8) return null;
+            int cols = 20;
+            int rows = 8;
+            int base = buf.position();
+            StringBuilder sb = new StringBuilder(cols * rows);
+            for (int ry = 0; ry < rows; ry++) {
+                int y = t + (b - t) * ry / rows + (b - t) / (rows * 2);
+                int rowStart = base + y * rowStride;
+                for (int cx = 0; cx < cols; cx++) {
+                    int x = l + (r - l) * cx / cols + (r - l) / (cols * 2);
+                    int p = rowStart + x * pixelStride;
+                    int rr = buf.get(p) & 0xFF;
+                    int gg = buf.get(p + 1) & 0xFF;
+                    int bb = buf.get(p + 2) & 0xFF;
+                    // 4 mức mỗi kênh: đủ nhạy với việc đổi thẻ tướng.
+                    int code = (rr >> 6) * 16 + (gg >> 6) * 4 + (bb >> 6);
+                    sb.append((char) ('A' + code));
+                }
+            }
+            frames++;
+            return sb.toString();
+        } catch (Exception e) {
+            return null;
+        } finally {
+            img.close();
+        }
+    }
+
+    private Image acquire() {
+        try {
+            return reader.acquireLatestImage();
+        } catch (Exception e) {
+            return null;
         }
     }
 
