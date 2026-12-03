@@ -231,6 +231,12 @@
             android:text="✥ Kéo khung chọn vùng quét" />
 
         <Button
+            android:id="@+id/enableStream"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="⚡ Bật luồng màn hình (nhanh, không giới hạn chụp)" />
+
+        <Button
             android:id="@+id/checkDirectRead"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

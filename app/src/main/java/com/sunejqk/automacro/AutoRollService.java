@@ -212,9 +212,9 @@ public class AutoRollService extends Service {
         long refreshDelay = AutoRollPrefs.refreshDelay(this);
         long buyDelay = AutoRollPrefs.buyDelay(this);
         boolean stopAfterBuy = AutoRollPrefs.stopAfterBuy(this);
-        String lastHash = "";
         long lastRollAt = 0;
         long lastBuyAt = 0;
+        String lastHash = "";
         try {
             while (!stopRequested) {
                 waitWhilePaused();
@@ -230,139 +230,131 @@ public class AutoRollService extends Service {
                     break;
                 }
                 float[] rect = AutoRollPrefs.scanRect(this);
+                ScreenStream stream = ScreenStream.get(this);
 
-                // 1) Ưu tiên đọc thẳng text từ cây accessibility của game:
-                // không chụp, không OCR, trễ thấp hơn hẳn. Nếu game không cung
-                // cấp nội dung (Unity/UE thường vậy) thì rơi xuống nhánh OCR.
+                // ---- Nguồn 1: text trực tiếp từ cây giao diện (nhanh nhất) ----
                 List<MacroAccessibilityService.UiLabel> labels = svc.readScreenLabels();
+                Found hit = null;
                 if (!labels.isEmpty()) {
-                    Set<String> misreadUi = new java.util.HashSet<>();
-                    List<Found> direct = new ArrayList<>();
-                    for (MacroAccessibilityService.UiLabel label : labels) {
-                        String norm = AutoRollPrefs.normalize(label.text);
-                        if (norm.length() < 2 || norm.length() > 20) continue;
-                        String hit = matchChampion(norm, targets);
-                        if (hit == null) {
-                            misreadUi.add(label.text);
-                            continue;
-                        }
-                        direct.add(new Found(hit, label.bounds.centerX(), label.bounds.centerY()));
-                    }
-                    if (!direct.isEmpty()) {
+                    hit = matchLabels(labels, targets);
+                    if (hit != null) {
                         foundVia = "cây giao diện";
                         lastSeen = "UI: " + joinLabels(labels);
-                        Found f = direct.get(0);
-                        status = "Thấy " + f.name + " (UI) → mua";
-                        updateStatus();
-                        if (svc.tapSync(f.x, f.y)) {
-                            bought++;
-                            lastError = "";
-                            if (stopAfterBuy) {
-                                status = "Đã mua " + f.name;
-                                break;
-                            }
-                            if (!sleep(buyDelay)) break;
-                            continue;
-                        }
-                        lastError = "chạm mua bị từ chối";
-                    } else if (!misreadUi.isEmpty()) {
-                        lastError = "UI đọc: " + bestGuess(joinLabels(labels));
                     }
                 }
 
-                // 2) Không đọc được / không khớp → chụp vùng shop và OCR.
-                Bitmap crop = svc.captureRegion(rect[0], rect[1], rect[2], rect[3]);
-                if (crop == null) {
-                    lastError = svc.lastScreenshotError();
-                    if (lastError.isEmpty()) lastError = "chụp null, không rõ mã lỗi";
-                    status = "Không chụp được màn hình (" + lastError + ")";
-                    updateStatus();
-                    if (!sleep(900)) break;
-                    continue;
+                // ---- Nguồn 2: luồng khung hình MediaProjection ----
+                Bitmap frame = null;
+                int originX = 0;
+                int originY = 0;
+                float ratio = 1f;
+                if (hit == null && stream.isReady()) {
+                    frame = stream.grab(rect[0], rect[1], rect[2], rect[3]);
+                    if (frame != null) {
+                        foundVia = "luồng màn hình";
+                        originX = Math.round(stream.size()[0] * Math.min(rect[0], rect[2]));
+                        originY = Math.round(stream.size()[1] * Math.min(rect[1], rect[3]));
+                    }
                 }
 
-                foundVia = "";
-                String hash = signature(crop);
-                if (hash.equals(lastHash)) {
-                    // Khung hình chưa đổi (đang chờ game phản hồi) — không OCR lại.
-                    if (!sleep(90)) break;
-                    continue;
+                // ---- Nguồn 3: takeScreenshot của dịch vụ trợ năng ----
+                if (hit == null && frame == null) {
+                    frame = svc.captureRegion(rect[0], rect[1], rect[2], rect[3]);
+                    if (frame == null) {
+                        lastError = svc.lastScreenshotError();
+                        if (lastError.isEmpty()) lastError = "không chụp được màn hình";
+                        status = "Không chụp được màn hình (" + lastError + ")";
+                        updateStatus();
+                        if (!sleep(700)) break;
+                        continue;
+                    }
+                    foundVia = "ảnh chụp + OCR";
+                    originX = svc.lastScanRect()[0];
+                    originY = svc.lastScanRect()[1];
+                    ratio = frame.getWidth() / (float) svc.lastScanWidth();
                 }
-                lastHash = hash;
 
-                Text text = recognize(crop);
-                if (text == null) {
-                    lastError = "OCR chậm (quá 3s)";
-                    if (!sleep(200)) break;
-                    continue;
+                if (frame != null) {
+                    String hash = signature(frame);
+                    if (hash.equals(lastHash)) {
+                        // Khung hình chưa đổi: không OCR lại, chỉ chờ khung mới.
+                        frame.recycle();
+                        if (!sleep(35)) break;
+                        continue;
+                    }
+                    lastHash = hash;
+
+                    Text text = recognize(frame);
+                    if (text == null) {
+                        frame.recycle();
+                        lastError = "OCR chậm (quá 3s)";
+                        if (!sleep(120)) break;
+                        continue;
+                    }
+                    lastSeen = text.getText().replace('\n', ' ');
+                    if (lastSeen.length() > 200) lastSeen = lastSeen.substring(0, 200);
+                    Set<String> misread = new java.util.HashSet<>();
+                    List<Found> found = findTargets(text, targets,
+                            new int[]{originX, originY}, ratio, misread);
+                    if (!found.isEmpty()) {
+                        hit = found.get(0);
+                        lastError = "";
+                    } else if (!misread.isEmpty() && lastError.isEmpty()) {
+                        lastError = "OCR đọc: " + bestGuess(text.getText());
+                    }
+                    frame.recycle();
                 }
-                lastSeen = text.getText().replace('\n', ' ');
-                if (lastSeen.length() > 200) lastSeen = lastSeen.substring(0, 200);
-
-                Set<String> misread = new java.util.HashSet<>();
-                int[] origin = svc.lastScanRect();
-                float ratio = crop.getWidth() / (float) svc.lastScanWidth();
-                List<Found> found = findTargets(text, targets, origin, ratio, misread);
 
                 long now = System.currentTimeMillis();
-                if (!found.isEmpty()) {
-                    Found f = found.get(0);
-                    status = "Thấy " + f.name + " → mua";
+                if (hit != null) {
+                    status = "Thấy " + hit.name + (foundVia.isEmpty() ? "" : " (" + foundVia + ")")
+                            + " → mua";
                     updateStatus();
-                    boolean ok = svc.tapSync(f.x, f.y);
-                    if (!ok) {
+                    if (!svc.tapSync(hit.x, hit.y)) {
                         lastError = "chạm mua bị từ chối";
-                        status = "Thấy " + f.name + " nhưng không chạm được";
+                        status = "Thấy " + hit.name + " nhưng không chạm được";
                         updateStatus();
+                        if (!sleep(300)) break;
                         continue;
                     }
                     bought++;
                     lastBuyAt = now;
                     lastHash = "";
-                    lastError = "";
                     if (stopAfterBuy) {
-                        status = "Đã mua " + f.name;
+                        status = "Đã mua " + hit.name;
                         break;
                     }
                     if (!sleep(buyDelay)) break;
-                } else {
-                    if (lastError.isEmpty() && !misread.isEmpty()) {
-                        lastError = "OCR đọc: " + bestGuess(text.getText());
-                    }
-                    if (maxRolls > 0 && rolls >= maxRolls) {
-                        status = "Đã đủ " + maxRolls + " lần roll";
-                        break;
-                    }
-                    // Đổi shop vừa xong: chờ một nhịp ngắn để game kịp vẽ thẻ mới.
-                    long sinceBuy = now - lastBuyAt;
-                    long sinceRoll = now - lastRollAt;
-                    long wait = Math.max(0, refreshDelay - sinceRoll);
-                    if (lastBuyAt > 0 && sinceBuy < 250) wait = Math.max(wait, 250 - sinceBuy);
-                    if (wait > 0 && !sleep(wait)) break;
-                    status = "Roll " + (rolls + 1)
-                            + (lastError.isEmpty() ? "" : " (" + lastError + ")");
-                    updateStatus();
-                    Point size = svc.screenSize();
-                    boolean rolled = svc.tapSync(AutoRollPrefs.refreshX(this) * size.x,
-                            AutoRollPrefs.refreshY(this) * size.y, 40);
-                    if (!rolled) {
-                        lastError = "chạm nút Roll bị từ chối";
-                        status = "Không chạm được nút Roll — kiểm tra toạ độ";
-                        updateStatus();
-                        continue;
-                    }
-                    rolls++;
-                    lastRollAt = System.currentTimeMillis();
-                    lastHash = "";
-                    // Chờ khung hình đổi thay vì ngủ cố định: vòng sau sẽ thấy
-                    // hash khác và OCR ngay khi shop vẽ xong.
-                    if (!sleep(60)) break;
+                    continue;
                 }
+
+                if (maxRolls > 0 && rolls >= maxRolls) {
+                    status = "Đã đủ " + maxRolls + " lần roll";
+                    break;
+                }
+                long wait = Math.max(0, refreshDelay - (now - lastRollAt));
+                if (lastBuyAt > 0 && now - lastBuyAt < 250) wait = Math.max(wait, 250 - (now - lastBuyAt));
+                if (wait > 0 && !sleep(wait)) break;
+                status = "Roll " + (rolls + 1) + (lastError.isEmpty() ? "" : " (" + lastError + ")");
+                updateStatus();
+                Point size = svc.screenSize();
+                if (!svc.tapSync(AutoRollPrefs.refreshX(this) * size.x,
+                        AutoRollPrefs.refreshY(this) * size.y, 40)) {
+                    lastError = "chạm nút Roll bị từ chối";
+                    status = "Không chạm được nút Roll — kiểm tra toạ độ";
+                    updateStatus();
+                    continue;
+                }
+                rolls++;
+                lastRollAt = System.currentTimeMillis();
+                lastHash = "";
+                if (!sleep(50)) break;
             }
         } finally {
             running = false;
             paused = false;
             releaseWakeLock();
+            ScreenStream.get(this).setPaused(true);
             MacroAccessibilityService svc = MacroAccessibilityService.get();
             if (svc != null) {
                 svc.updateController(stopRequested ? "Đã dừng" : status, false, false);
@@ -374,6 +366,19 @@ public class AutoRollService extends Service {
                 stopSelf();
             }, 300);
         }
+    }
+
+    /** Khớp tên tướng với các nhãn đọc trực tiếp từ cây giao diện. */
+    private Found matchLabels(List<MacroAccessibilityService.UiLabel> labels, Set<String> targets) {
+        for (MacroAccessibilityService.UiLabel label : labels) {
+            String norm = AutoRollPrefs.normalize(label.text);
+            if (norm.length() < 2 || norm.length() > 20) continue;
+            String champ = matchChampion(norm, targets);
+            if (champ != null) {
+                return new Found(champ, label.bounds.centerX(), label.bounds.centerY());
+            }
+        }
+        return null;
     }
 
     /**

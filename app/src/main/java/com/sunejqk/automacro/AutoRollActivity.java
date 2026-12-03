@@ -123,6 +123,7 @@ public class AutoRollActivity extends Activity {
         scanBottom.setText(String.format(java.util.Locale.US, "%.0f",
                 AutoRollPrefs.scanBottom(this) * 100));
         findViewById(R.id.dragScanArea).setOnClickListener(v -> dragScanArea());
+        findViewById(R.id.enableStream).setOnClickListener(v -> toggleStream());
         findViewById(R.id.checkDirectRead).setOnClickListener(v -> checkDirectRead());
         findViewById(R.id.resetTftPreset).setOnClickListener(v -> resetTftPreset());
         findViewById(R.id.autoDetectShop).setOnClickListener(v -> autoDetectShop());
@@ -266,6 +267,8 @@ public class AutoRollActivity extends Activity {
 
     private void startRoll() {
         saveConfig();
+        ScreenStream stream = ScreenStream.get(this);
+        if (stream.isReady()) stream.setPaused(false);
         if (selected.isEmpty()) {
             Toast.makeText(this, "Hãy chọn ít nhất 1 tướng", Toast.LENGTH_SHORT).show();
             return;
@@ -318,6 +321,13 @@ public class AutoRollActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_CAPTURE) {
+            boolean ok = ScreenStream.get(this).start(this, resultCode, data);
+            Toast.makeText(this, ok
+                    ? "Luồng màn hình đã bật — Auto Roll đọc khung hình liên tục"
+                    : "Không bật được luồng màn hình", Toast.LENGTH_LONG).show();
+            return;
+        }
         if (requestCode == REQ_SCAN_AREA && resultCode == RESULT_OK && data != null) {
             AutoRollPrefs.saveScanRect(this,
                     data.getFloatExtra(ScanAreaActivity.EXTRA_LEFT, 0f) / 100f,
@@ -480,6 +490,19 @@ public class AutoRollActivity extends Activity {
         }, 800);
     }
 
+    private static final int REQ_CAPTURE = 40;
+
+    /** Bật/tắt luồng khung hình MediaProjection. */
+    private void toggleStream() {
+        ScreenStream stream = ScreenStream.get(this);
+        if (stream.isReady()) {
+            stream.stop();
+            Toast.makeText(this, "Đã tắt luồng màn hình", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        ScreenStream.requestPermission(this, REQ_CAPTURE);
+    }
+
     /** Đưa vùng quét và nút Roll về đúng bố cục shop TFT VN (5 thẻ, dải trên). */
     private void resetTftPreset() {
         AutoRollPrefs.saveScanRect(this, 0.33f, 0.295f, 1.0f, 0.365f);
@@ -561,7 +584,10 @@ public class AutoRollActivity extends Activity {
                 ? "Đọc được gần nhất: (chưa có)"
                 : (via.isEmpty() ? "OCR gần nhất: " : "Đọc trực tiếp: ") + seen;
         if (lỗi != null && !lỗi.isEmpty()) text += "\nLỗi: " + lỗi;
-        lastSeen.setText(text);
+        String src = ScreenStream.get(this).isReady()
+                ? "Nguồn: luồng màn hình (nhanh)"
+                : "Nguồn: ảnh chụp trợ năng (~2–4 ảnh/s)";
+        lastSeen.setText(src + "\n" + text);
         refreshScanFields();
     }
 }
