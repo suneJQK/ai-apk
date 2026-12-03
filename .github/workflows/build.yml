@@ -43,30 +43,17 @@ jobs:
           ./gradlew :app:assembleDebug --no-daemon --stacktrace > build.log 2>&1
           code=$?
           tail -120 build.log
+          if [ $code -ne 0 ]; then
+            python3 - <<'PY'
+          lines = open('build.log', errors='replace').read().splitlines()[-150:]
+          chunks = [lines[i:i+45] for i in range(0, len(lines), 45)]
+          for chunk in chunks[-4:]:
+              msg = '\n'.join(chunk)
+              msg = msg.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print('::error::' + msg)
+          PY
+          fi
           exit $code
-
-      - name: Report build log on failure
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          {
-            echo "Build failed on $GITHUB_SHA"
-            echo '```'
-            tail -200 build.log
-            echo '```'
-          } > comment.txt
-          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments" -F body=@comment.txt || true
-
-      - name: Save build log to branch
-        if: failure()
-        run: |
-          cp build.log build-failure.log
-          git config user.name "ci-bot"
-          git config user.email "ci-bot@users.noreply.github.com"
-          git add -f build-failure.log
-          git commit -m "CI: save build log [skip ci]" || true
-          git push origin "HEAD:${GITHUB_REF_NAME}" || true
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
