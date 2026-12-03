@@ -267,12 +267,10 @@ public class AutoRollService extends Service {
                     status = "Thấy " + target.name
                             + (f.via.isEmpty() ? "" : " (" + f.via + ")") + " → mua";
                     updateStatus();
-                    boolean ok = svc.tapSync(target.x, target.y);
-                    if (!ok) {
-                        lastError = "chạm mua bị từ chối";
-                        if (!sleep(250)) break;
-                        continue;
-                    }
+                    // Chạm mua không chờ: nhấc ngón là xong, tiết kiệm 16–34 ms
+                    // mỗi lần mua. Nếu hệ thống từ chối, vòng sau sẽ thấy hàng
+                    // chưa đổi và thử lại trên khung mới.
+                    svc.tapFast(target.x, target.y);
                     bought++;
                     lastError = "";
                     lastBoughtName = target.name;

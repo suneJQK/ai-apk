@@ -141,8 +141,29 @@ public class MacroAccessibilityService extends AccessibilityService {
         return gestureSync(x, y, x, y, durationMs);
     }
 
+    /**
+     * Chạm mua nhanh: giữ ngón ngắn nhất có thể (game chỉ cần nhận ACTION_UP)
+     * và không chờ callback hoàn tất — chờ callback tốn thêm cả một chu kỳ
+     * vsync (~16–34 ms) sau khi ngón đã nhấc.
+     */
     public boolean tapSync(float x, float y) {
-        return gestureSync(x, y, x, y, 90);
+        return gestureSync(x, y, x, y, 40);
+    }
+
+    /** Chạm không chờ kết quả: dùng khi đã biết trước thao tác hợp lệ. */
+    public void tapFast(float x, float y) {
+        main.post(() -> {
+            if (instance == null) return;
+            android.graphics.Path path = new android.graphics.Path();
+            path.moveTo(x, y);
+            GestureDescription gesture = new GestureDescription.Builder()
+                    .addStroke(new GestureDescription.StrokeDescription(path, 0, 30))
+                    .build();
+            try {
+                dispatchGesture(gesture, null, main);
+            } catch (Exception ignored) {
+            }
+        });
     }
 
     public boolean swipeSync(float x1, float y1, float x2, float y2, long durationMs) {
