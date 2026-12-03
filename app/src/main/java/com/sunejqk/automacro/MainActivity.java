@@ -241,9 +241,7 @@ public class MainActivity extends Activity {
         ScreenStream stream = ScreenStream.get(this);
         if (stream.isReady()) {
             ScreenCaptureService.stop(this);
-            stream.postDelayedRefresh(this);
             toast("Đã tắt luồng màn hình");
-            runOnUiThread(this::refreshPermissions);
             new android.os.Handler(getMainLooper()).postDelayed(this::refreshPermissions, 500);
             return;
         }
