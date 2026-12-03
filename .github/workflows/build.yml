@@ -58,6 +58,16 @@ jobs:
           } > comment.txt
           gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments" -F body=@comment.txt || true
 
+      - name: Save build log to branch
+        if: failure()
+        run: |
+          cp build.log build-failure.log
+          git config user.name "ci-bot"
+          git config user.email "ci-bot@users.noreply.github.com"
+          git add -f build-failure.log
+          git commit -m "CI: save build log [skip ci]" || true
+          git push origin "HEAD:${GITHUB_REF_NAME}" || true
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
