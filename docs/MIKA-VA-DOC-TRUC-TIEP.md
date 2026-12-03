@@ -76,6 +76,28 @@ không còn bị nghẽn ở 2–4 ảnh/giây. Kèm bộ lọc "khung chưa đ�
 phản ứng khi shop hiện tướng giảm xuống còn khoảng **1 khung hình (~16–50 ms) + thời
 gian OCR**.
 
+### Bẫy Android 14+ (đã sửa trong bản này)
+
+Android 14 (API 34) **yêu cầu một foreground service kiểu `mediaProjection` phải đang
+chạy TRƯỚC khi gọi `getMediaProjection()`**. Gọi từ Activity khi chưa có service sẽ nhận:
+
+```
+SecurityException: Media projections require a foreground service of
+type ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+```
+
+Bản trước gọi trực tiếp từ Activity → không bật được. Bản này tách riêng
+`ScreenCaptureService` (khai báo `android:foregroundServiceType="mediaProjection"`,
+đã kiểm tra trong APK: giá trị `0x20`), thứ tự đúng là:
+
+```
+xin quyền (hộp thoại hệ thống)
+  → startForegroundService(ScreenCaptureService)
+  → service gọi startForeground(NOTIF, FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+  → rồi mới MediaProjectionManager.getMediaProjection()
+  → tạo VirtualDisplay + ImageReader
+```
+
 Quyền MediaProjection bắt buộc người dùng đồng ý qua hộp thoại hệ thống mỗi lần cấp;
 Android 14+ còn chặn chia sẻ lại hình ảnh. App không lưu, không truyền khung hình đi đâu.
 
