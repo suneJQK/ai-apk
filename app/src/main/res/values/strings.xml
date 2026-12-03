@@ -9,6 +9,7 @@
     <string name="status_a11y_off">Trợ năng: CHƯA BẬT — bấm để cấp quyền</string>
     <string name="btn_add_macro">＋ Macro mới</string>
     <string name="btn_add_tft">＋ Mẫu TFT</string>
+    <string name="btn_auto_roll">🎯 Auto Roll TFT — chọn tướng, tự nhận diện &amp; mua</string>
     <string name="btn_start">Chạy</string>
     <string name="btn_stop">Dừng</string>
     <string name="btn_edit">Sửa</string>

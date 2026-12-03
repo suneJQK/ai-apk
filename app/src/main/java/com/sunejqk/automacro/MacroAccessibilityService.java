@@ -4,9 +4,11 @@ import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
+import android.hardware.HardwareBuffer;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -377,7 +379,9 @@ public class MacroAccessibilityService extends AccessibilityService {
                 String originValue = pickerOrigin;
                 cancelPicker();
                 if (PickStore.ORIGIN_EDITOR.equals(originValue) && PickStore.hasPending(this)) {
-                    Intent i = new Intent(this, MacroEditActivity.class);
+                    Class<?> target = AutoRollPrefs.TARGET.equals(pendingMacro)
+                            ? AutoRollActivity.class : MacroEditActivity.class;
+                    Intent i = new Intent(this, target);
                     i.putExtra(MacroEditActivity.EXTRA_MACRO_ID, pendingMacro);
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
                     try {
@@ -425,6 +429,62 @@ public class MacroAccessibilityService extends AccessibilityService {
                 PixelFormat.TRANSLUCENT);
         lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         return lp;
+    }
+
+    /** Chụp màn hình cho OCR (Android 11+). Trả về null nếu không chụp được. */
+    public Bitmap screenshotSync() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null;
+        final CountDownLatch latch = new CountDownLatch(1);
+        final Bitmap[] out = new Bitmap[1];
+        main.post(() -> {
+            if (instance == null) {
+                latch.countDown();
+                return;
+            }
+            ScreenshotCapture30.capture(instance, main, out, latch);
+        });
+        try {
+            if (!latch.await(4000, TimeUnit.MILLISECONDS)) return null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
+        return out[0];
+    }
+
+    @android.annotation.TargetApi(Build.VERSION_CODES.R)
+    private static final class ScreenshotCapture30 {
+        static void capture(AccessibilityService svc, Handler main, Bitmap[] out,
+                            CountDownLatch latch) {
+            try {
+                svc.takeScreenshot(Display.DEFAULT_DISPLAY, main::post,
+                        new AccessibilityService.TakeScreenshotCallback() {
+                            @Override
+                            public void onSuccess(AccessibilityService.ScreenshotResult result) {
+                                try {
+                                    HardwareBuffer buffer = result.getHardwareBuffer();
+                                    Bitmap hw = Bitmap.wrapHardwareBuffer(
+                                            buffer, result.getColorSpace());
+                                    if (hw != null) {
+                                        out[0] = hw.copy(Bitmap.Config.ARGB_8888, false);
+                                        hw.recycle();
+                                    }
+                                    buffer.close();
+                                } catch (Exception ignored) {
+                                } finally {
+                                    latch.countDown();
+                                }
+                            }
+
+                            @Override
+                            public void onFailure(int errorCode) {
+                                latch.countDown();
+                            }
+                        });
+            } catch (Exception e) {
+                latch.countDown();
+            }
+        }
     }
 
     public Point screenSize() {

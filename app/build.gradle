@@ -28,4 +28,6 @@ android {
 }
 
 dependencies {
+    // OCR tên tướng trong shop (model Latin đi kèm APK, không cần mạng).
+    implementation "com.google.mlkit:text-recognition:16.0.1"
 }

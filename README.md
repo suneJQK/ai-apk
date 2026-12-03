@@ -1,8 +1,8 @@
 # AutoMacro — macro tự động cho Android
 
-App Android (không root) chạy macro thao tác: **mở app → chạm/chạm giữ/vuốt → chờ → Back/Home/Đa nhiệm**, lặp theo vòng, có **bảng điều khiển nổi trên game** và **chọn toạ độ trực tiếp trên màn hình**. Có sẵn 2 mẫu cho **TFT / Đấu Trường Chân Lý**.
+App Android (không root) chạy macro thao tác: **mở app → chạm/chạm giữ/vuốt → chờ → Back/Home/Đa nhiệm**, lặp theo vòng, có **bảng điều khiển nổi trên game** và **chọn toạ độ trực tiếp trên màn hình**. Có sẵn 2 mẫu cho **TFT / Đấu Trường Chân Lý** và chế độ **Auto Roll nhận diện + mua tướng**.
 
-> Tham khảo cách tiếp cận điều khiển điện thoại của dự án [Mika](https://github.com/wangzan101/mika) (Apache-2.0). AutoMacro là code mới, gọn nhẹ, chỉ tập trung vào macro; không dùng AI, không đọc/gửi nội dung màn hình.
+> Tham khảo cách tiếp cận điều khiển điện thoại của dự án [Mika](https://github.com/wangzan101/mika) (Apache-2.0). AutoMacro là code mới, gọn nhẹ. Auto Roll dùng OCR ngay trên máy để đọc tên tướng trong shop; ảnh chụp không được gửi đi đâu.
 
 ## Tải APK
 
@@ -28,6 +28,18 @@ Yêu cầu: JDK 17, Android SDK (compileSdk 35), Gradle 8.11.1 (đã kèm wrappe
    - Toạ độ lưu theo **% màn hình**, không phải pixel nên đỡ lệch khi đổi độ phân giải.
 5. Bấm **Chạy**. Bảng nổi có **▶/⏸**, **■ dừng**, **🎯 chọn toạ độ**, **✕ đóng**. Notification cũng có Tạm dừng/Dừng.
 
+### Auto Roll tướng TFT
+
+1. Ở màn hình chính bấm **Auto Roll TFT**.
+2. Tick các tướng muốn mua (có tìm kiếm, **Chọn hết/Bỏ chọn**, **＋ Tướng** để thêm tên ngoài danh sách).
+3. Chọn toạ độ **nút Roll** bằng 🎯 hoặc nhập % thủ công. Mặc định quét vùng 62–90% chiều dọc; chỉnh nếu shop nằm khác.
+4. Bấm **Bắt đầu Auto Roll** rồi mở TFT. App chụp vùng shop, OCR tên tướng:
+   - Thấy tướng đã chọn → bấm vào tên để mua.
+   - Không thấy → bấm nút Roll, lặp lại.
+5. Có thể giới hạn số lần roll, chỉnh độ trễ, chọn **dừng sau khi mua 1 tướng**.
+
+> Nhận diện cần **Android 11+** (API chụp màn hình của Accessibility). Máy thấp hơn vẫn dùng macro thường được.
+
 ## Cấu trúc
 
 | File | Vai trò |
@@ -36,12 +48,16 @@ Yêu cầu: JDK 17, Android SDK (compileSdk 35), Gradle 8.11.1 (đã kèm wrappe
 | `MacroRunnerService` | Foreground service chạy macro, wake lock, vòng lặp/tạm dừng/dừng |
 | `Macro`, `MacroAction`, `MacroStore` | Model + lưu JSON trong bộ nhớ riêng; nhập/xuất JSON |
 | `MainActivity`, `MacroEditActivity` | UI quản lý và soạn macro |
+| `AutoRollActivity`, `AutoRollService`, `AutoRollPrefs` | Chọn tướng, cấu hình và vòng lặp roll/mua |
+| `MacroAccessibilityService#screenshotSync` | Chụp màn hình (Android 11+) cho OCR |
+| `ChampionData` | Danh sách tên tướng phổ biến; người dùng thêm được tên mới |
 
 Không cần quyền hiển thị trên app khác: bảng nổi dùng accessibility overlay. Không cần root, không cần ADB.
 
 ## Giới hạn & lưu ý
 
-- Macro lặp thao tác cố định, **không có AI nhìn màn hình**, nên không thể tự ra quyết định như người chơi TFT (đội hình, kinh tế, augments…). Chỉ phù hợp thao tác lặp lại.
+- Macro lặp thao tác cố định; Auto Roll chỉ nhận diện **tên tướng trong shop**, không hiểu trận đấu, không tự ra quyết định đội hình/kinh tế/augments.
+- OCR có thể sai hoặc không thấy tên nếu độ phân giải/ngôn ngữ game khác; cần chỉnh vùng quét, độ trễ và toạ độ nút Roll theo máy.
 - Toạ độ/% là theo thiết bị; mỗi máy cần hiệu chỉnh lại. Chạy sai có thể bấm nhầm.
 - **Tự động chơi game online có thể vi phạm điều khoản của Riot/Garena và có nguy cơ bị khoá tài khoản. Bạn tự chịu trách nhiệm khi dùng.**
 - App không có cơ chế vượt anti-cheat, không can thiệp tiến trình game; chỉ mô phỏng thao tác cảm ứng qua Accessibility API công khai.

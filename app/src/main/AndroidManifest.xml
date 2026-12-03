@@ -35,6 +35,11 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
 
+        <activity
+            android:name=".AutoRollActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
         <service
             android:name=".MacroAccessibilityService"
             android:exported="true"
@@ -55,6 +60,15 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Chạy macro thao tác tự động do người dùng cấu hình" />
+        </service>
+
+        <service
+            android:name=".AutoRollService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Tự roll và mua tướng TFT theo lựa chọn của người dùng" />
         </service>
     </application>
 </manifest>

@@ -52,8 +52,11 @@ public class MainActivity extends Activity {
         findViewById(R.id.addTft).setOnClickListener(v -> showTftTemplates());
         findViewById(R.id.stopAll).setOnClickListener(v -> {
             MacroRunnerService.stop(this);
+            AutoRollService.stop(this);
             Toast.makeText(this, "Đã gửi lệnh dừng", Toast.LENGTH_SHORT).show();
         });
+        findViewById(R.id.autoRoll).setOnClickListener(v ->
+                startActivity(new Intent(this, AutoRollActivity.class)));
         statusText.setOnClickListener(v -> openAccessibilitySettings());
 
         if (Build.VERSION.SDK_INT >= 33
@@ -126,8 +129,8 @@ public class MainActivity extends Activity {
     }
 
     private void runMacro(Macro m) {
-        if (MacroRunnerService.isRunning()) {
-            Toast.makeText(this, "Đang có macro chạy — bấm Dừng trước", Toast.LENGTH_SHORT).show();
+        if (MacroRunnerService.isRunning() || AutoRollService.isRunning()) {
+            Toast.makeText(this, "Đang có macro/Auto Roll chạy — bấm Dừng trước", Toast.LENGTH_SHORT).show();
             return;
         }
         if (!isAccessibilityEnabled()) {
