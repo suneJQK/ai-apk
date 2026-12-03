@@ -7,11 +7,14 @@ pluginManagement {
 }
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    // Maven Central hay 429 — thử lại nhiều lần trước khi bỏ cuộc.
     repositories {
         google()
         // Maven Central hay 429 trên GitHub Actions; mirror GCS của Mika cũng dùng.
+        // Mirror GCS trước: Maven Central hay trả 429 trên GitHub Actions.
         maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
         mavenCentral()
+        maven { url = uri("https://repo.maven.apache.org/maven2") }
     }
 }
 rootProject.name = "AutoMacro"
