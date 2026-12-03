@@ -61,7 +61,25 @@ có vấn đề:
 
 AutoMacro **không** làm 3 cách trên. Nó chỉ dùng quyền trợ năng hợp lệ mà người dùng tự bật.
 
-## 3. Đã thêm gì vào AutoMacro để tận dụng đường "đọc trực tiếp"
+## 3. Đọc trực tiếp dữ liệu màn hình: có 4 mức, đã áp dụng 3
+
+| Mức | Cách | Tốc độ / giới hạn | AutoMacro |
+|---|---|---|---|
+| 1 | **Cây accessibility** (`getRootInActiveWindow`) | nhanh nhất, không tốn pin; app phải cung cấp view | ✅ đã bật (`readScreenLabels`) |
+| 2 | **MediaProjection** (luồng khung hình) | ~60 fps, không giới hạn tần suất; cần người dùng cấp quyền 1 lần | ✅ đã thêm (`ScreenStream`) |
+| 3 | `AccessibilityService.takeScreenshot` | ~2–4 ảnh/giây (hệ thống giới hạn), không cần quyền thêm | ✅ dự phòng |
+| 4 | Đọc bộ nhớ tiến trình / hook engine | đọc được cả biến nội bộ game, nhưng **cần root/Frida và vi phạm ToS** | ❌ không làm |
+
+**MediaProjection** là câu trả lời đúng cho "đọc trực tiếp dữ liệu màn hình": nó không
+đọc được biến trong game, nhưng nó cho app một **dòng khung hình liên tục**, nên app
+không còn bị nghẽn ở 2–4 ảnh/giây. Kèm bộ lọc "khung chưa đổi thì bỏ qua", thời gian
+phản ứng khi shop hiện tướng giảm xuống còn khoảng **1 khung hình (~16–50 ms) + thời
+gian OCR**.
+
+Quyền MediaProjection bắt buộc người dùng đồng ý qua hộp thoại hệ thống mỗi lần cấp;
+Android 14+ còn chặn chia sẻ lại hình ảnh. App không lưu, không truyền khung hình đi đâu.
+
+## 4. Đã thêm gì vào AutoMacro để tận dụng đường "đọc trực tiếp"
 
 Dù TFT không cho, một số app khác (kể cả các app shop/giả lập) lại cho. Vì vậy bản mới:
 
