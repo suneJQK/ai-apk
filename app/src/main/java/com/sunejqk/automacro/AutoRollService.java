@@ -633,13 +633,57 @@ public class AutoRollService extends Service {
         return new Frame(found, via, hash, frame, originX, originY);
     }
 
+    /** Nguồn đọc của kết quả đang đệm. */
+    private volatile String viaCache = "";
+
+    /** Thời gian OCR khung gần nhất, ms — hiện ở bảng chẩn đoán. */
+    private static volatile long lastReadMsStatic = 0;
+
     /**
-     * Xác nhận "hàng này không có tướng".
+     * Đọc một khung đã cắt: OCR + khớp tướng.
      *
-     * <p>Đây là chốt chống roll oan quan trọng nhất. Trước khi bấm Đổi lại,
-     * app chờ khung hình ổn định rồi OCR lại một lần nữa trên khung mới; chỉ
-     * khi <b>cả hai</b> lần đều không thấy tướng mục tiêu mới cho roll.</p>
+     * <p>Tách khỏi {@link #captureAndRead} để dùng được bitmap đã lấy từ
+     * {@link ScreenStream#snapshot} — khỏi phải lấy khung lần thứ hai.</p>
      */
+    private Frame readFrame(Bitmap frame, float[] rect, int luma, long hash,
+                            MacroAccessibilityService svc, ScreenStream stream, long t0) {
+        if (frame == null) return null;
+        Set<String> targets = AutoRollPrefs.selected(this);
+        int sw = stream.size()[0];
+        int sh = stream.size()[1];
+        int originX = Math.round(sw * Math.min(rect[0], rect[2]));
+        int originY = Math.round(sh * Math.min(rect[1], rect[3]));
+        int cropW = Math.round(sw * Math.abs(rect[2] - rect[0]));
+        int cropH = Math.round(sh * Math.abs(rect[3] - rect[1]));
+        if (frame.getWidth() > 1600) {
+            int nw = 1600;
+            int nh = Math.max(1, frame.getHeight() * nw / frame.getWidth());
+            Bitmap small = Bitmap.createScaledBitmap(frame, nw, nh, true);
+            frame.recycle();
+            frame = small;
+        }
+        float ratioX = frame.getWidth() / (float) Math.max(1, cropW);
+        float ratioY = frame.getHeight() / (float) Math.max(1, cropH);
+        List<OcrLine> lines = recognizeWide(frame);
+        if (lines == null) return null;
+        StringBuilder seen = new StringBuilder();
+        for (OcrLine l : lines) {
+            if (seen.length() > 0) seen.append(' ');
+            seen.append(l.text);
+            if (seen.length() > 200) break;
+        }
+        lastSeen = seen.toString();
+        Set<String> misread = new java.util.HashSet<>();
+        List<Found> found = findTargets(lines, targets,
+                new int[]{originX, originY}, ratioX, ratioY, misread);
+        if (found.isEmpty() && !misread.isEmpty()) {
+            lastError = "OCR đọc: " + bestGuess(lastSeen);
+        }
+        foundVia = "luồng màn hình";
+        lastReadMsStatic = System.currentTimeMillis() - t0;
+        return new Frame(found, "luồng màn hình", hash, null, originX, originY);
+    }
+
     /**
      * Bấm nút "Đổi lại" và chờ shop vẽ hàng mới.
      * Trả false nếu bị dừng hoặc không chạm được nút.
