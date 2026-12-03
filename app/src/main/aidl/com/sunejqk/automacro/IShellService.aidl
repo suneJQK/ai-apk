@@ -7,13 +7,13 @@ package com.sunejqk.automacro;
  */
 interface IShellService {
     /** Chạm tại toạ độ pixel của màn hình thật. */
-    boolean tap(int x, int y, int durationMs);
+    boolean tap(int x, int y, int durationMs) = 1;
 
     /** Vuốt từ (x1,y1) tới (x2,y2). */
-    boolean swipe(int x1, int y1, int x2, int y2, int durationMs);
+    boolean swipe(int x1, int y1, int x2, int y2, int durationMs) = 2;
 
     /** Chạy lệnh shell, trả về stdout+stderr (rỗng nếu lỗi). */
-    String exec(String command);
+    String exec(String command) = 3;
 
     /** Không có tác dụng nhưng cần đúng mã để Shizuku đóng tiến trình. */
     void destroy() = 16777114;
