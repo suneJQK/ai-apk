@@ -70,7 +70,7 @@ jobs:
         run: |
           set +e
           (
-            set -e
+            set -ex
             APK=app/build/outputs/apk/debug/app-debug.apk
             base64 -w0 "$APK" > apk.b64
             BLOB=$(gh api "repos/$GITHUB_REPOSITORY/git/blobs" -f encoding=base64 -F content=@apk.b64 --jq '.sha')
