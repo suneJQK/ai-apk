@@ -231,6 +231,12 @@
             android:text="✥ Kéo khung chọn vùng quét" />
 
         <Button
+            android:id="@+id/autoDetectShop"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="🔍 Tự nhận diện vùng shop + nút Đổi lại" />
+
+        <Button
             android:id="@+id/showScanArea"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

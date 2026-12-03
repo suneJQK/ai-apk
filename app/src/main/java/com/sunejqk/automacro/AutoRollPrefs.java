@@ -61,12 +61,13 @@ public final class AutoRollPrefs {
         return out;
     }
 
+    /** Nút "Đổi lại" của shop TFT VN: góc phải dưới. */
     public static float refreshX(Context ctx) {
-        return p(ctx).getFloat(K_REFRESH_X, 0.86f);
+        return p(ctx).getFloat(K_REFRESH_X, 0.93f);
     }
 
     public static float refreshY(Context ctx) {
-        return p(ctx).getFloat(K_REFRESH_Y, 0.93f);
+        return p(ctx).getFloat(K_REFRESH_Y, 0.79f);
     }
 
     public static void saveRefresh(Context ctx, float x, float y) {
@@ -92,7 +93,8 @@ public final class AutoRollPrefs {
     }
 
     public static float scanLeft(Context ctx) {
-        return p(ctx).getFloat(K_SCAN_LEFT, 0f);
+        // Shop bắt đầu sau mép trái (khoảng 34% bề ngang trên máy 20:9).
+        return p(ctx).getFloat(K_SCAN_LEFT, 0.33f);
     }
 
     public static float scanRight(Context ctx) {
@@ -127,12 +129,16 @@ public final class AutoRollPrefs {
                 .apply();
     }
 
+    /**
+     * Shop TFT VN nằm ở dải trên màn hình; chỉ lấy hàng chân thẻ nơi ghi
+     * tên tướng (Varus, Kayn, Sett…) + giá, tránh dòng tộc/hệ phía trên.
+     */
     public static float scanTop(Context ctx) {
-        return p(ctx).getFloat(K_SCAN_TOP, 0.62f);
+        return p(ctx).getFloat(K_SCAN_TOP, 0.295f);
     }
 
     public static float scanBottom(Context ctx) {
-        return p(ctx).getFloat(K_SCAN_BOTTOM, 0.90f);
+        return p(ctx).getFloat(K_SCAN_BOTTOM, 0.365f);
     }
 
     public static void saveConfig(Context ctx, int maxRolls, long refreshDelay,

@@ -368,13 +368,13 @@ public class AutoRollService extends Service {
      * Tìm tướng mục tiêu trên ảnh vùng quét đã cắt (không phóng to, không offset).
      * Toạ độ trả về là toạ độ MÀN HÌNH thật, sẵn sàng để chạm.
      */
-    private List<Found> findTargets(Text text, Set<String> targets,
-                                    int[] origin, float ratio, Set<String> misread) {
+    private List<Found> findTargets(Text text, Set<String> targets, int[] origin,
+                                    float ratio, Set<String> misread) {
         List<Found> out = new ArrayList<>();
         for (Text.TextBlock block : text.getTextBlocks()) {
             for (Text.Line line : block.getLines()) {
                 String norm = AutoRollPrefs.normalize(line.getText());
-                if (norm.length() < 2 || norm.length() > 24) continue;
+                if (norm.length() < 2 || norm.length() > 20) continue;
                 Rect box = line.getBoundingBox();
                 if (box == null) continue;
                 String hit = matchChampion(norm, targets);

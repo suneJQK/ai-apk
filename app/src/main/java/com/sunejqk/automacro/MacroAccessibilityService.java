@@ -1174,9 +1174,13 @@ public class MacroAccessibilityService extends AccessibilityService {
             lastScanRect[1] = t;
             lastScanWidth = r - l;
             Bitmap crop = Bitmap.createBitmap(full, l, t, r - l, b - t);
-            // Chỉ phóng to khi vùng quá nhỏ (chữ không đọc được); phóng to
-            // làm OCR chậm hơn nên tránh lạm dụng.
-            if (crop.getWidth() < 720) {
+            // Dải tên tướng rất thấp (khoảng 60–110 px): phóng to để ML Kit
+            // đọc chữ nhỏ chính xác hơn. Ảnh đủ lớn thì giữ nguyên cho nhanh.
+            if (crop.getHeight() < 150) {
+                Bitmap big = Bitmap.createScaledBitmap(crop, crop.getWidth() * 2,
+                        crop.getHeight() * 2, true);
+                if (big != crop) crop = big;
+            } else if (crop.getWidth() < 720) {
                 Bitmap big = Bitmap.createScaledBitmap(crop, crop.getWidth() * 2,
                         crop.getHeight() * 2, true);
                 if (big != crop) crop = big;

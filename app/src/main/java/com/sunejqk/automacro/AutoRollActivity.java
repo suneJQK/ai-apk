@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.Manifest;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -122,6 +123,7 @@ public class AutoRollActivity extends Activity {
         scanBottom.setText(String.format(java.util.Locale.US, "%.0f",
                 AutoRollPrefs.scanBottom(this) * 100));
         findViewById(R.id.dragScanArea).setOnClickListener(v -> dragScanArea());
+        findViewById(R.id.autoDetectShop).setOnClickListener(v -> autoDetectShop());
         findViewById(R.id.showScanArea).setOnClickListener(v -> showScanArea());
         findViewById(R.id.saveScanShot).setOnClickListener(v -> saveScanShot());
         findViewById(R.id.pickRefresh).setOnClickListener(v -> beginPick());
@@ -300,6 +302,7 @@ public class AutoRollActivity extends Activity {
     private static final int REQ_SCAN_AREA = 30;
 
     /** Mở màn hình kéo khung trên ảnh chụp màn hình để chọn vùng quét. */
+    /** Kéo khung trên ảnh chụp hiện tại, lưu luôn vùng quét. */
     private void dragScanArea() {
         if (MacroAccessibilityService.get() == null) {
             Toast.makeText(this, "Bật trợ năng AutoMacro trước khi chọn vùng quét",
@@ -322,6 +325,127 @@ public class AutoRollActivity extends Activity {
             loadConfig();
             Toast.makeText(this, "Đã lưu vùng quét mới", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    /**
+     * Tự dò vùng shop trên ảnh chụp hiện tại: tìm 5 thẻ tướng dạng dải sáng
+     * trên nền tối, suy ra hình chữ nhật vùng quét, rồi lưu. Người dùng vẫn
+     * có thể kéo khung để chỉnh lại sau đó.
+     */
+    private void autoDetectShop() {
+        MacroAccessibilityService svc = MacroAccessibilityService.get();
+        if (svc == null) {
+            Toast.makeText(this, "Bật trợ năng AutoMacro trước", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final Bitmap shot = svc.screenshotSync();
+        if (shot == null) {
+            Toast.makeText(this, "Không chụp được màn hình", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final int w = shot.getWidth();
+        final int h = shot.getHeight();
+        final int[] px = new int[w];
+        final int[] out = new int[4];
+        final boolean[] ok = new boolean[1];
+        new Thread(() -> {
+            try {
+                findShopRect(shot, out, ok);
+            } finally {
+                shot.recycle();
+            }
+            runOnUiThread(() -> {
+                if (!ok[0]) {
+                    Toast.makeText(this, "Không thấy khung shop — hãy kéo khung tay",
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                AutoRollPrefs.saveScanRect(this,
+                        out[0] / (float) w, out[1] / (float) h,
+                        out[2] / (float) w, out[3] / (float) h);
+                // Đổi lại nằm ở nửa phải, thấp hơn shop một chút.
+                AutoRollPrefs.saveRefresh(this, 0.93f, 0.79f);
+                loadConfig();
+                Toast.makeText(this, "Đã nhận diện vùng shop — kiểm tra bằng 👁",
+                        Toast.LENGTH_LONG).show();
+            });
+        }, "shop-detect").start();
+    }
+
+    /** Dò dải chứa 5 thẻ shop: vùng sáng hơn nền, cao ~25–40% màn hình. */
+    private void findShopRect(Bitmap shot, int[] out, boolean[] ok) {
+        int w = shot.getWidth();
+        int h = shot.getHeight();
+        int cols = 64;
+        int rows = Math.min(400, h / 4);
+        float[] rowLum = new float[rows];
+        int stepX = Math.max(1, w / cols);
+        for (int ry = 0; ry < rows; ry++) {
+            int y = ry * h / rows;
+            double sum = 0;
+            int n = 0;
+            for (int x = 0; x < w; x += stepX) {
+                int px = shot.getPixel(x, y);
+                sum += 0.299 * (px >> 16 & 0xFF) + 0.587 * (px >> 8 & 0xFF)
+                        + 0.114 * (px & 0xFF);
+                n++;
+            }
+            rowLum[ry] = (float) (sum / Math.max(1, n));
+        }
+        // Tìm run các hàng sáng đáng kể trong nửa trên màn hình.
+        int bestStart = -1;
+        int bestEnd = -1;
+        int bestLen = 0;
+        for (int ry = 0; ry < rows / 2; ry++) {
+            if (rowLum[ry] < 55) continue;
+            int start = ry;
+            int end = ry;
+            while (end + 1 < rows / 2 && rowLum[end + 1] >= 55) end++;
+            int len = end - start;
+            if (len > bestLen && len > rows / 30) {
+                bestLen = len;
+                bestStart = start;
+                bestEnd = end;
+            }
+            ry = end;
+        }
+        if (bestStart < 0 || bestLen < rows / 30) return;
+        int y0 = Math.max(0, bestStart * h / rows - h / 100);
+        int y1 = Math.min(h, (bestEnd + 1) * h / rows + h / 100);
+        // Tìm biên trái/phải của dải: cột có độ sáng cao hơn nền.
+        int top = (y0 + y1) / 2;
+        int bandH = Math.max(8, (y1 - y0) / 3);
+        int left = 0;
+        int right = w - 1;
+        for (int x = 0; x < w / 2; x += 2) {
+            double s = 0;
+            for (int y = top - bandH / 2; y < top + bandH / 2; y += 3) {
+                int px = shot.getPixel(x, Math.max(0, Math.min(h - 1, y)));
+                s += 0.299 * (px >> 16 & 0xFF) + 0.587 * (px >> 8 & 0xFF)
+                        + 0.114 * (px & 0xFF);
+            }
+            if (s / Math.max(1, bandH / 3) > 45) {
+                left = Math.max(0, x - 4);
+                break;
+            }
+        }
+        for (int x = w - 1; x > w / 2; x -= 2) {
+            double s = 0;
+            for (int y = top - bandH / 2; y < top + bandH / 2; y += 3) {
+                int px = shot.getPixel(x, Math.max(0, Math.min(h - 1, y)));
+                s += 0.299 * (px >> 16 & 0xFF) + 0.587 * (px >> 8 & 0xFF)
+                        + 0.114 * (px & 0xFF);
+            }
+            if (s / Math.max(1, bandH / 3) > 45) {
+                right = Math.min(w - 1, x + 4);
+                break;
+            }
+        }
+        out[0] = left;
+        out[1] = y0;
+        out[2] = right;
+        out[3] = y1;
+        ok[0] = true;
     }
 
     /** Khoanh vùng OCR lên trên game để người dùng thấy app đang đọc chỗ nào. */
