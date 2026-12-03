@@ -87,7 +87,7 @@ public class MacroAccessibilityService extends AccessibilityService {
     }
 
     @Override
-    public void onUnbind(Intent intent) {
+    public boolean onUnbind(Intent intent) {
         cleanup();
         return super.onUnbind(intent);
     }
